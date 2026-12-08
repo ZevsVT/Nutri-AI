@@ -25,22 +25,7 @@ export function DailyHero({ onAnalyze, totals, goals }: DailyHeroProps) {
   return (
     <section className="dashboard-hero-card">
       <div className="hero-text-content">
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            padding: "4px 12px",
-            backgroundColor: "rgba(255, 255, 255, 0.85)",
-            backdropFilter: "blur(6px)",
-            border: "1px solid rgba(255, 255, 255, 0.9)",
-            borderRadius: "var(--radius-pill)",
-            fontSize: "0.75rem",
-            fontWeight: 700,
-            color: "var(--brand-primary)",
-            boxShadow: "0 2px 8px rgba(45, 106, 79, 0.08)",
-          }}
-        >
+        <span className="hero-cadence">
           <Icon name="sparkles" size={13} />
           Today's Cadence · High Rhythm
         </span>

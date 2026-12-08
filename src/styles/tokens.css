@@ -1,11 +1,20 @@
 :root {
   /* Semantic Brand & Canvas */
-  --bg-app: #f6f8f4;
+  --bg-app: #eef5fb;
   --bg-surface: #ffffff;
   --bg-surface-elevated: #ffffff;
   --bg-surface-subtle: #f0f4ee;
   --bg-surface-muted: #e7eee5;
   --bg-overlay: rgba(18, 30, 23, 0.55);
+
+  /* Daylight is the fallback sky palette. */
+  --sky-upper: #86b7ea;
+  --sky-middle: #c8e0f6;
+  --sky-horizon: #eef6fe;
+  --sky-glow: #f5f4e9b3;
+  --sky-ink: #172d43;
+  --sky-copy: #294661;
+  --sky-accent: #295a86;
 
   /* Primary Brand: Forest & Vibrant Sage */
   --brand-primary: #1f6346;
@@ -19,7 +28,7 @@
   /* Typography / Inks */
   --text-primary: #182b21;
   --text-secondary: #3d5045;
-  --text-muted: #677b70;
+  --text-muted: #596d62;
   --text-subtle: #8ea096;
   --text-on-primary: #ffffff;
 
@@ -102,4 +111,59 @@
   --transition-normal: 240ms cubic-bezier(0.16, 1, 0.3, 1);
   --transition-slow: 400ms cubic-bezier(0.16, 1, 0.3, 1);
   --transition-spring: 450ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:root[data-sky-phase="dawn"] {
+  --bg-app: #faf1f4;
+  --sky-upper: #b7a9d5;
+  --sky-middle: #efc8d4;
+  --sky-horizon: #ffebd7;
+  --sky-glow: #ffd5a9b3;
+  --sky-ink: #2c2544;
+  --sky-copy: #4b3854;
+  --sky-accent: #673f70;
+}
+
+:root[data-sky-phase="golden-hour"] {
+  --bg-app: #fbf4e8;
+  --sky-upper: #a8bdce;
+  --sky-middle: #f0d6a8;
+  --sky-horizon: #fff1d6;
+  --sky-glow: #ffc784b3;
+  --sky-ink: #392a20;
+  --sky-copy: #514031;
+  --sky-accent: #744619;
+}
+
+:root[data-sky-phase="sunset"] {
+  --bg-app: #fbefeb;
+  --sky-upper: #cc929e;
+  --sky-middle: #f3b8a1;
+  --sky-horizon: #ffdfbe;
+  --sky-glow: #ffbb72b3;
+  --sky-ink: #382033;
+  --sky-copy: #492a3e;
+  --sky-accent: #68324f;
+}
+
+:root[data-sky-phase="blue-hour"] {
+  --bg-app: #eeedf7;
+  --sky-upper: #282250;
+  --sky-middle: #413870;
+  --sky-horizon: #65476d;
+  --sky-glow: #b46f8466;
+  --sky-ink: #fff5fb;
+  --sky-copy: #f2e7f7;
+  --sky-accent: #ffd4e4;
+}
+
+:root[data-sky-phase="night"] {
+  --bg-app: #e9eef7;
+  --sky-upper: #0b1026;
+  --sky-middle: #182344;
+  --sky-horizon: #323c62;
+  --sky-glow: #71689c66;
+  --sky-ink: #f6f7ff;
+  --sky-copy: #e0e8ff;
+  --sky-accent: #c5d3ff;
 }

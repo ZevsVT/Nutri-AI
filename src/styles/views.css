@@ -29,9 +29,12 @@
 .dashboard-hero-card {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, #dcecdf 0%, #edf6ee 60%, #e2efe5 100%);
+  background-color: var(--sky-horizon);
+  background-image:
+    radial-gradient(ellipse at 86% 100%, var(--sky-glow), transparent 60%),
+    linear-gradient(165deg, var(--sky-upper), var(--sky-middle) 55%, var(--sky-horizon));
   border-radius: var(--radius-xl);
-  border: 1px solid #d2e4d4;
+  border: 1px solid color-mix(in srgb, var(--sky-upper), var(--sky-ink) 12%);
   padding: var(--space-8);
   margin-bottom: var(--space-6);
   display: grid;
@@ -45,7 +48,21 @@
   z-index: 2;
 }
 
+.hero-cadence {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--sky-ink) 26%, transparent);
+  border-radius: var(--radius-pill);
+  background-color: color-mix(in srgb, var(--sky-ink) 8%, transparent);
+  color: var(--sky-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 .hero-text-content h3 {
+  color: var(--sky-ink);
   font-size: 1.875rem;
   line-height: 1.15;
   letter-spacing: -0.05em;
@@ -55,15 +72,26 @@
 .hero-text-content h3 em {
   font-family: "Playfair Display", Georgia, serif;
   font-style: italic;
-  color: var(--brand-primary);
+  color: var(--sky-accent);
 }
 
 .hero-text-content p {
-  color: var(--text-secondary);
+  color: var(--sky-copy);
   font-size: 0.9375rem;
   max-width: 380px;
   margin-bottom: var(--space-5);
   line-height: 1.5;
+}
+
+.hero-text-content .btn:focus-visible {
+  outline-color: var(--sky-ink);
+}
+
+:root:is([data-sky-phase="blue-hour"], [data-sky-phase="night"]) .hero-text-content .btn-primary {
+  --brand-primary: var(--sky-ink);
+  --brand-primary-hover: var(--sky-copy);
+  --brand-primary-active: var(--sky-accent);
+  --text-on-primary: var(--sky-upper);
 }
 
 .hero-visual-container {
@@ -199,7 +227,7 @@
 /* Dashboard 2-Column Grid */
 .dashboard-content-split {
   display: grid;
-  grid-template-columns: 1.45fr 0.95fr;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.95fr);
   gap: var(--space-6);
   align-items: start;
 }
@@ -294,7 +322,8 @@
 .meal-nutrients-pills {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
   margin-top: 6px;
   font-size: 0.75rem;
   font-weight: 600;
@@ -932,7 +961,9 @@
 
 /* Responsive View Adjustments */
 @media (max-width: 1024px) {
-  .dashboard-content-split,
+  .dashboard-content-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .capture-layout-grid,
   .review-layout-split,
   .diary-view-layout,

@@ -12,7 +12,7 @@
   bottom: 0;
   left: 0;
   width: 260px;
-  background-color: var(--bg-surface);
+  background-color: color-mix(in srgb, var(--bg-surface) 65%, var(--bg-app));
   border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
@@ -227,7 +227,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--space-8);
-  background-color: rgba(248, 250, 247, 0.88);
+  background-color: color-mix(in srgb, var(--bg-app) 88%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-subtle);
@@ -345,7 +345,7 @@
   left: 0;
   right: 0;
   height: 64px;
-  background-color: var(--bg-surface);
+  background-color: color-mix(in srgb, var(--bg-surface) 65%, var(--bg-app));
   border-top: 1px solid var(--border-subtle);
   z-index: 50;
   display: none;
