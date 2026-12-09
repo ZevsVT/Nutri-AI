@@ -4,6 +4,29 @@ import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("saved diary entries use authenticated storage URLs and editable dates", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  try {
+    const { mealPhotoUrl } = await vite.ssrLoadModule("/src/services/mealService.ts");
+    const { SavedMealDetail } = await vite.ssrLoadModule("/src/components/diary/SavedMealDetail.tsx");
+    const id = "89a64433-162f-436f-a4c8-761a1264cabb";
+    const imageReference = `storage://object/${id}`;
+    assert.ok(mealPhotoUrl(imageReference).endsWith(`/api/v1/storage/objects/${id}`));
+    assert.equal(mealPhotoUrl("https://invalid.example/meal.png"), null);
+    const html = renderToStaticMarkup(React.createElement(SavedMealDetail, {
+      meal: { id, name: "Saved lunch", mealType: "LUNCH", status: "CONFIRMED",
+        capturedAt: "2026-08-25T05:00:00Z", imageReference, items: [],
+        totals: { calories: 250, protein: null, carbohydrates: 30, fat: 10, fiber: null } },
+      onClose() {}, onUpdated() {}, onDeleted() {}, onExpired() {},
+    }));
+    assert.match(html, /Date and time/);
+    assert.match(html, /Meal type/);
+    assert.match(html, /alt="Photo of Saved lunch"/);
+  } finally {
+    await vite.close();
+  }
+});
+
 test("dashboard reads the local calendar day and displays unknown saved nutrients", async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
   const originalFetch = globalThis.fetch;

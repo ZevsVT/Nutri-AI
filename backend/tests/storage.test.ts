@@ -239,9 +239,9 @@ test(
       });
       const mealUrl = `/api/v1/meals/${meal.id}`;
       const imageUrl = `/api/v1/storage/objects/${stored.objectId}`;
-      const totals = (id: string) =>
+      const totals = (id: string, day = date) =>
         app.inject({
-          url: `/api/v1/nutrition/daily?date=${date}&timeZone=Asia%2FHo_Chi_Minh`,
+          url: `/api/v1/nutrition/daily?date=${day}&timeZone=Asia%2FHo_Chi_Minh`,
           headers: user(id),
         });
       assert.deepEqual((await totals(owner)).json().data.totals, {
@@ -264,6 +264,20 @@ test(
         });
         assert.equal(response.statusCode, 404, response.body);
       }
+      const moved = await app.inject({
+        method: "PATCH",
+        url: mealUrl,
+        headers: user(owner),
+        payload: { mealType: "DINNER", capturedAt: "2026-08-22T17:00:00Z" },
+      });
+      assert.equal(moved.statusCode, 200, moved.body);
+      assert.equal(moved.json().data.mealType, "DINNER");
+      assert.equal(moved.json().data.items[0].provenance.version, "fixture");
+      assert.equal((await totals(owner)).json().data.mealCount, 0);
+      assert.equal(
+        (await totals(owner, "2026-08-23")).json().data.totals.calories,
+        125,
+      );
       assert.equal(
         (
           await app.inject({
@@ -279,7 +293,7 @@ test(
         404,
       );
       assert.deepEqual((await listMeals(owner)).json().data, []);
-      const afterDelete = (await totals(owner)).json().data;
+      const afterDelete = (await totals(owner, "2026-08-23")).json().data;
       assert.equal(afterDelete.mealCount, 0);
       assert.equal(afterDelete.totals.calories, 0);
 
