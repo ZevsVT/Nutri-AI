@@ -5,12 +5,13 @@ import { Button } from "../common/Button";
 
 interface TodayMealsProps {
   meals: SavedMeal[];
+  timeZone?: string;
   onSelectMeal: (id: string) => void;
   onAddMeal: () => void;
   onViewDiary: () => void;
 }
 
-export function TodayMeals({ meals, onSelectMeal, onAddMeal, onViewDiary }: TodayMealsProps) {
+export function TodayMeals({ meals, timeZone, onSelectMeal, onAddMeal, onViewDiary }: TodayMealsProps) {
   return (
     <section className="meals-section-panel">
       <div className="card-header">
@@ -26,7 +27,7 @@ export function TodayMeals({ meals, onSelectMeal, onAddMeal, onViewDiary }: Toda
               <span className="meal-header-sub">
                 <span>{mealTypes[meal.mealType]}</span>
                 <time className="meal-time-stamp" dateTime={meal.capturedAt}>
-                  {new Date(meal.capturedAt).toLocaleTimeString(undefined, { timeStyle: "short" })}
+                  {new Date(meal.capturedAt).toLocaleTimeString(undefined, { timeStyle: "short", timeZone })}
                 </time>
               </span>
               <strong className="meal-title-text">{meal.name}</strong>

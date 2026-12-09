@@ -43,24 +43,17 @@ export function localDateTime(value = new Date()) {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-function dayBounds(day: string) {
-  const start = new Date(`${day}T00:00:00`);
-  const next = new Date(start);
-  next.setDate(next.getDate() + 1);
-  return { from: start.toISOString(), to: new Date(next.getTime() - 1).toISOString() };
-}
-
 export async function listMeals(filters: {
   page: number;
   day: string;
+  timeZone: string;
   mealType: string;
   status: string;
 }, signal: AbortSignal) {
   const query = new URLSearchParams({ page: String(filters.page), pageSize: "20" });
   if (filters.day) {
-    const bounds = dayBounds(filters.day);
-    query.set("from", bounds.from);
-    query.set("to", bounds.to);
+    query.set("date", filters.day);
+    query.set("timeZone", filters.timeZone);
   }
   if (filters.mealType) query.set("mealType", filters.mealType);
   if (filters.status) query.set("status", filters.status);

@@ -59,6 +59,124 @@ async function createMeal(
   return response.json().data.id as string;
 }
 
+const settingsUrl = "/api/v1/profile/nutrition";
+
+async function verifyNutritionSettings(
+  app: FastifyInstance,
+  owner: string,
+  other: string,
+) {
+  const headers = user(owner);
+  const read = (id: string) =>
+    app.inject({ url: settingsUrl, headers: user(id) });
+  const patch = (payload: object) =>
+    app.inject({ method: "PATCH", url: settingsUrl, headers, payload });
+  const initial = (await read(owner)).json().data;
+  assert.equal(initial.goals.calories, 2000);
+  assert.equal((await app.inject({ url: settingsUrl })).statusCode, 401);
+  assert.equal(
+    (await patch({ goals: { ...initial.goals, calories: 0 } })).statusCode,
+    400,
+  );
+  assert.equal(
+    (
+      await patch({
+        preferences: { ...initial.preferences, timeZone: "Invalid/Zone" },
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal((await patch({ userId: other })).statusCode, 400);
+
+  const goals = { ...initial.goals, calories: 2200, waterMl: 2700 };
+  const savedGoals = await patch({ goals });
+  assert.equal(savedGoals.statusCode, 200, savedGoals.body);
+  assert.deepEqual(savedGoals.json().data, {
+    goals,
+    preferences: initial.preferences,
+  });
+  const preferences = {
+    timeZone: "Asia/Ho_Chi_Minh",
+    dietaryPreference: "Vegetarian",
+    foodPreferences: ["Tofu"],
+    foodExclusions: ["Peanuts"],
+  };
+  assert.equal((await patch({ preferences })).statusCode, 200);
+  assert.deepEqual((await read(owner)).json().data, { goals, preferences });
+  assert.equal((await read(other)).json().data.goals.calories, 2000);
+  assert.deepEqual(
+    (await read(other)).json().data.preferences.foodExclusions,
+    [],
+  );
+}
+
+test("nutrition goals and preferences are validated and isolated by session", async () => {
+  const app = await buildApp({ config: config() });
+  try {
+    await verifyNutritionSettings(app, "settings-owner", "settings-other");
+    const mealId = await createMeal(
+      app,
+      "settings-owner",
+      "2026-08-24T17:00:00Z",
+    );
+    const local = await app.inject({
+      url: "/api/v1/meals?date=2026-08-25&timeZone=Asia%2FHo_Chi_Minh",
+      headers: user("settings-owner"),
+    });
+    assert.equal(local.statusCode, 200, local.body);
+    assert.deepEqual(
+      local.json().data.map((meal: { id: string }) => meal.id),
+      [mealId],
+    );
+  } finally {
+    await app.close();
+  }
+});
+
+test(
+  "PostgreSQL stores new goals without replacing existing preferences",
+  {
+    skip: !process.env.DATABASE_URL && "DATABASE_URL is not configured",
+  },
+  async () => {
+    const prisma = new PrismaClient();
+    const owner = randomUUID();
+    const other = randomUUID();
+    const app = await buildApp({
+      config: config(),
+      businessApiService: new PrismaBusinessApiService(prisma),
+    });
+    try {
+      await prisma.user.createMany({
+        data: [owner, other].map((id) => ({ id, email: `${id}@test.local` })),
+      });
+      await prisma.userPreference.create({
+        data: {
+          userId: owner,
+          timezone: "UTC",
+          dietaryPreference: "Balanced",
+          language: "en",
+          activityContext: "active",
+        },
+      });
+      await verifyNutritionSettings(app, owner, other);
+      const stored = await prisma.userPreference.findUniqueOrThrow({
+        where: { userId: owner },
+      });
+      assert.equal(stored.calories, 2200);
+      assert.equal(stored.waterMl, 2700);
+      assert.equal(stored.dietaryPreference, "Vegetarian");
+      assert.deepEqual(stored.foodExclusions, ["Peanuts"]);
+      assert.equal(stored.language, "en");
+      assert.equal(stored.activityContext, "active");
+    } finally {
+      await app.close();
+      await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });
+      await prisma.$disconnect();
+    }
+  },
+);
+
 test("business endpoints enforce authentication and standard validation", async () => {
   const app = await buildApp({ config: config() });
   try {

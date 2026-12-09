@@ -4,13 +4,13 @@ import { getDailyHabits, logPlant, logWater, type DailyHabits } from "../../serv
 
 type HabitWrite = (signal: AbortSignal) => Promise<unknown>;
 
-export function useDailyHabits(day: string, onExpired: () => void) {
+export function useDailyHabits(day: string, timeZone: string, onExpired: () => void) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ key: string; data: DailyHabits | null }>();
   const [busy, setBusy] = useState(false);
   const [retryWrite, setRetryWrite] = useState<HabitWrite | null>(null);
   const writing = useRef<AbortController>(null);
-  const key = `${day}:${revision}`;
+  const key = `${day}:${timeZone}:${revision}`;
   const current = result?.key === key ? result : undefined;
   const reload = () => setRevision((value) => value + 1);
 
@@ -18,7 +18,7 @@ export function useDailyHabits(day: string, onExpired: () => void) {
 
   useEffect(() => {
     const request = new AbortController();
-    getDailyHabits(day, request.signal).then((data) => {
+    getDailyHabits(day, timeZone, request.signal).then((data) => {
       if (!request.signal.aborted) setResult({ key, data });
     }).catch((error: unknown) => {
       if (request.signal.aborted) return;
@@ -26,7 +26,7 @@ export function useDailyHabits(day: string, onExpired: () => void) {
       else setResult({ key, data: null });
     });
     return () => request.abort();
-  }, [day, key, onExpired]);
+  }, [day, key, onExpired, timeZone]);
 
   async function write(action: HabitWrite) {
     if (writing.current) return;

@@ -50,13 +50,25 @@ export const listMealsSchema = withValidRange(
   paginationSchema
     .extend({
       ...rangeFields,
+      date: z.iso
+        .date()
+        .transform((value) => new Date(value))
+        .optional(),
+      timeZone: z
+        .string()
+        .max(64)
+        .refine(isTimeZone, "Invalid time zone")
+        .optional(),
       mealType: mealType.optional(),
       status: z
         .enum(["DRAFT", "ANALYZING", "REVIEW", "CONFIRMED", "FAILED"])
         .optional(),
     })
     .strict(),
-);
+).refine((value) => !value.date || (!value.from && !value.to), {
+  message: "date cannot be combined with from or to",
+  path: ["date"],
+});
 export const updateMealSchema = z
   .object({
     name: z.string().trim().min(1).max(160).optional(),
@@ -154,6 +166,42 @@ export const plantFoodSchema = z
   .strict();
 export type PlantFoodBody = z.infer<typeof plantFoodSchema>;
 export type WaterBody = z.infer<typeof waterSchema>;
+const dailyTarget = (maximum: number) => z.number().int().min(1).max(maximum);
+const foodNames = z.array(z.string().trim().min(1).max(100)).max(25);
+export const nutritionSettingsSchema = z
+  .object({
+    goals: z
+      .object({
+        calories: dailyTarget(20_000),
+        protein: dailyTarget(2_000),
+        carbs: dailyTarget(2_000),
+        fat: dailyTarget(2_000),
+        fiber: dailyTarget(2_000),
+        waterMl: dailyTarget(20_000),
+        plantDiversityTarget: dailyTarget(100),
+      })
+      .strict()
+      .optional(),
+    preferences: z
+      .object({
+        timeZone: z
+          .string()
+          .trim()
+          .max(64)
+          .refine(isTimeZone, "Invalid time zone"),
+        dietaryPreference: z.string().trim().min(1).max(120).nullable(),
+        foodPreferences: foodNames,
+        foodExclusions: foodNames,
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (value) => value.goals || value.preferences,
+    "Provide goals or preferences",
+  );
+export type NutritionSettingsUpdate = z.infer<typeof nutritionSettingsSchema>;
 export const insightsSchema = paginationSchema.strict();
 export const barcodeSchema = z
   .object({

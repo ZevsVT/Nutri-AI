@@ -54,6 +54,7 @@ request ID and server logs for diagnosis.
 | `POST/GET /water` | Required | Create and list water logs |
 | `GET /habits/daily?date=&timeZone=` | Required | Daily hydration total and logged plant foods |
 | `POST /habits/plants` | Required | Log one plant food for a calendar day |
+| `GET/PATCH /profile/nutrition` | Required | Read or update the account’s nutrition goals and preferences |
 | `GET /insights` | Required | User-owned transparent nutrition insights |
 | `POST /barcode/scan` | Required | Exact local GTIN lookup with canonical food, package and nutrition provenance |
 | `POST /storage/uploads` | Required | Validate and store one private JPEG, PNG, or WebP image |
@@ -64,9 +65,9 @@ request ID and server logs for diagnosis.
 ## Meal diary
 
 The web diary uses authenticated `GET /api/v1/meals` with server-side
-pagination and optional meal type, status, and date filters. Its date picker
-uses the browser's local day and sends inclusive ISO `from` and `to`
-boundaries. After a save the diary can read the existing meal by its returned
+pagination and optional meal type, status, and date filters. A calendar-day
+filter accepts `date` and `timeZone`. The explicit `from` and `to` filters
+accept inclusive ISO boundaries. After a save the diary can read the existing meal by its returned
 ID. `PATCH /api/v1/meals/:id` accepts name, notes, date, and meal type.
 Changing the date moves the meal and its existing nutrition snapshots to
 the corresponding diary day. The diary reads attached photos through the
@@ -163,6 +164,12 @@ Water logs accept `amountMl`, `loggedAt`, and an optional UUID
 entry. Daily habits add up water within the requested local day. A plant food
 log accepts `date` and `name` and returns `added: false` when the same
 normalized name is already logged for that account and date.
+
+Nutrition settings return two groups, `goals` and `preferences`. A PATCH can
+send either group or both. Goals include energy, protein, carbohydrates,
+fat, fiber, water, and plant variety. Preferences include the reporting time
+zone, dietary style, preferred foods, and exclusions. The reporting time
+zone is used for the dashboard, diary filters, weekly insights, and habits.
 
 Unknown nutrients remain null in food and snapshot responses. Meal totals and
 daily/weekly totals are null for a nutrient when an included item lacks it;

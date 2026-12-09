@@ -5,8 +5,9 @@ import { NutritionSummary } from "../common/NutritionSummary";
 import { Button } from "../common/Button";
 import { Modal } from "../common/Modal";
 
-export function SavedMealDetail({ meal, onClose, onUpdated, onDeleted, onExpired }: {
+export function SavedMealDetail({ meal, timeZone, onClose, onUpdated, onDeleted, onExpired }: {
   meal: SavedMeal;
+  timeZone?: string;
   onClose: () => void;
   onUpdated: () => void;
   onDeleted: () => void;
@@ -53,7 +54,7 @@ export function SavedMealDetail({ meal, onClose, onUpdated, onDeleted, onExpired
 
   return (
     <Modal isOpen onClose={() => { if (!busy) onClose(); }} title={meal.name}
-      subtitle={`${mealTypes[meal.mealType]} · ${new Date(meal.capturedAt).toLocaleString()} · ${meal.status.toLowerCase()}`} wide>
+      subtitle={`${mealTypes[meal.mealType]} · ${new Date(meal.capturedAt).toLocaleString(undefined, { timeZone })} · ${meal.status.toLowerCase()}`} wide>
       {photoUrl && (photoUnavailable
         ? <p>Meal photo unavailable.</p>
         : <img src={photoUrl} crossOrigin="use-credentials" alt={`Photo of ${meal.name}`} onError={() => setPhotoUnavailable(true)}
@@ -77,7 +78,7 @@ export function SavedMealDetail({ meal, onClose, onUpdated, onDeleted, onExpired
               {Object.entries(mealTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <label className="form-label">Date and time<input className="form-input" value={capturedAt} type="datetime-local" required onChange={(e) => setCapturedAt(e.target.value)} /></label>
+          <label className="form-label">Date and time in device time zone<input className="form-input" value={capturedAt} type="datetime-local" required onChange={(e) => setCapturedAt(e.target.value)} /></label>
           <Button type="submit" variant="primary" disabled={!name.trim()}>Save changes</Button>
         </fieldset>
       </form>

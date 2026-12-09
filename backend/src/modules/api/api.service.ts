@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient, UserPreference } from "@prisma/client";
 import { AppError } from "../../common/errors/app-error.js";
 import { type BarcodeProvider } from "../../integrations/barcode/barcode-provider.js";
 import {
@@ -28,6 +28,7 @@ import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
 import { calendarDayRange, calendarWeek } from "../nutrition/calendar-day.js";
 import type {
+  NutritionSettingsUpdate,
   PlantFoodBody,
   WaterBody,
   WeeklyNutritionQuery,
@@ -215,11 +216,69 @@ export interface BusinessApiService {
     userId: string,
     input: PlantFoodBody,
   ): Promise<{ added: boolean }>;
+  nutritionSettings(userId: string): Promise<NutritionSettings>;
+  updateNutritionSettings(
+    userId: string,
+    update: NutritionSettingsUpdate,
+  ): Promise<NutritionSettings>;
   listInsights(
     userId: string,
     input: { page: number; pageSize: number },
   ): Promise<{ data: Record<string, unknown>[]; total: number }>;
   scanBarcode(userId: string, barcode: string): Promise<BarcodeScanResult>;
+}
+
+type NutritionSettings = Required<NutritionSettingsUpdate>;
+const defaultNutritionSettings: NutritionSettings = {
+  goals: {
+    calories: 2000,
+    protein: 90,
+    carbs: 220,
+    fat: 65,
+    fiber: 28,
+    waterMl: 2400,
+    plantDiversityTarget: 5,
+  },
+  preferences: {
+    timeZone: "Asia/Ho_Chi_Minh",
+    dietaryPreference: null,
+    foodPreferences: [],
+    foodExclusions: [],
+  },
+};
+
+function nutritionSettingsDto(row: UserPreference | null): NutritionSettings {
+  if (!row) return defaultNutritionSettings;
+  const {
+    calories,
+    protein,
+    carbs,
+    fat,
+    fiber,
+    waterMl,
+    plantDiversityTarget,
+    timezone,
+    dietaryPreference,
+    foodPreferences,
+    foodExclusions,
+  } = row;
+  return {
+    goals: {
+      calories,
+      protein,
+      carbs,
+      fat,
+      fiber,
+      waterMl,
+      plantDiversityTarget,
+    },
+    preferences: {
+      timeZone: timezone,
+      dietaryPreference,
+      foodPreferences,
+      foodExclusions,
+    },
+  };
 }
 
 const emptyTotals = (): NutritionTotals => ({
@@ -395,6 +454,7 @@ export class InMemoryBusinessApiService implements BusinessApiService {
       };
     });
   private readonly meals: MemoryMeal[] = [];
+  private readonly settings = new Map<string, NutritionSettings>();
   private readonly analyses: MemoryAnalysis[] = [];
   private readonly water: Array<
     WaterBody & { id: string; userId: string; createdAt: Date }
@@ -728,6 +788,20 @@ export class InMemoryBusinessApiService implements BusinessApiService {
       return { added: false };
     this.plants.push({ userId, day, key, name });
     return { added: true };
+  }
+  async nutritionSettings(userId: string) {
+    return this.settings.get(userId) ?? defaultNutritionSettings;
+  }
+  async updateNutritionSettings(
+    userId: string,
+    update: NutritionSettingsUpdate,
+  ) {
+    const settings = {
+      ...(this.settings.get(userId) ?? defaultNutritionSettings),
+      ...update,
+    };
+    this.settings.set(userId, settings);
+    return settings;
   }
   async listInsights(
     userId: string,
@@ -1559,6 +1633,32 @@ export class PrismaBusinessApiService implements BusinessApiService {
       skipDuplicates: true,
     });
     return { added: result.count === 1 };
+  }
+  async nutritionSettings(userId: string) {
+    return nutritionSettingsDto(
+      await this.prisma.userPreference.findUnique({ where: { userId } }),
+    );
+  }
+  async updateNutritionSettings(
+    userId: string,
+    { goals, preferences }: NutritionSettingsUpdate,
+  ) {
+    const data = {
+      ...goals,
+      ...(preferences && {
+        timezone: preferences.timeZone,
+        dietaryPreference: preferences.dietaryPreference,
+        foodPreferences: preferences.foodPreferences,
+        foodExclusions: preferences.foodExclusions,
+      }),
+    };
+    return nutritionSettingsDto(
+      await this.prisma.userPreference.upsert({
+        where: { userId },
+        create: { userId, ...data },
+        update: data,
+      }),
+    );
   }
   async scanBarcode(_userId: string, barcode: string) {
     return new BarcodeService(this.barcodeProvider).scan(barcode);

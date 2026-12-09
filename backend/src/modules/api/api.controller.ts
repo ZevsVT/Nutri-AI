@@ -8,11 +8,13 @@ import type {
   DeleteMealQuery,
   FoodSearchQuery,
   ListMealsQuery,
+  NutritionSettingsUpdate,
   PlantFoodBody,
   UpdateMealBody,
   WeeklyNutritionQuery,
   WaterBody,
 } from "./api.schemas.js";
+import { calendarDayRange } from "../nutrition/calendar-day.js";
 
 type Params = { id: string };
 type Request<T = unknown, Q = unknown, P = unknown> = FastifyRequest<{
@@ -74,9 +76,12 @@ export class ApiController {
     request: Request<unknown, ListMealsQuery>,
     reply: FastifyReply,
   ) => {
-    const query = request.query as Parameters<
-      BusinessApiService["listMeals"]
-    >[1];
+    const { date, timeZone, ...query } = request.query;
+    if (date) {
+      const { from, to } = calendarDayRange(date, timeZone ?? "UTC");
+      query.from = from;
+      query.to = new Date(to.getTime() - 1);
+    }
     const result = await this.service.listMeals(request.user!.id, query);
     return reply.send({
       ...successResponse(result.data),
@@ -231,6 +236,22 @@ export class ApiController {
     reply.send(
       successResponse(
         await this.service.logPlantFood(request.user!.id, request.body),
+      ),
+    );
+  nutritionSettings = async (request: Request, reply: FastifyReply) =>
+    reply.send(
+      successResponse(await this.service.nutritionSettings(request.user!.id)),
+    );
+  updateNutritionSettings = async (
+    request: Request<NutritionSettingsUpdate>,
+    reply: FastifyReply,
+  ) =>
+    reply.send(
+      successResponse(
+        await this.service.updateNutritionSettings(
+          request.user!.id,
+          request.body,
+        ),
       ),
     );
   listInsights = async (

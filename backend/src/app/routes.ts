@@ -32,6 +32,7 @@ import {
   idParamsSchema,
   insightsSchema,
   listMealsSchema,
+  nutritionSettingsSchema,
   plantFoodSchema,
   recipesSchema,
   updateMealSchema,
@@ -359,6 +360,16 @@ export async function registerRoutes(
     `${API_PREFIX}/insights`,
     { ...privateRoute, ...validate("query", insightsSchema) },
     handler(apiController.listInsights),
+  );
+  app.get(
+    `${API_PREFIX}/profile/nutrition`,
+    privateRoute,
+    handler(apiController.nutritionSettings),
+  );
+  app.patch(
+    `${API_PREFIX}/profile/nutrition`,
+    { ...privateRoute, ...validate("body", nutritionSettingsSchema) },
+    handler(apiController.updateNutritionSettings),
   );
   app.post(
     `${API_PREFIX}/barcode/scan`,
