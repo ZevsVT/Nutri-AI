@@ -1,5 +1,15 @@
 const dayMs = 86_400_000;
 
+export function calendarWeek(ending: Date, timeZone: string) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(ending.getTime() - (6 - index) * dayMs);
+    return {
+      date: day.toISOString().slice(0, 10),
+      ...calendarDayRange(day, timeZone),
+    };
+  });
+}
+
 export function isTimeZone(value: string): boolean {
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });

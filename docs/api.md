@@ -48,6 +48,7 @@ request ID and server logs for diagnosis.
 | `POST /meal-analysis/:id/confirm` | Required | Apply reviewed items and persist snapshots |
 | `GET /nutrition/daily?date=&timeZone=` | Required | Confirmed meal totals for a calendar day |
 | `GET /nutrition/weekly?from=&to=` | Required | Confirmed meal totals for a period |
+| `GET /nutrition/weekly?ending=&timeZone=` | Required | Seven local calendar days of nutrition insights |
 | `POST /ai/chat` | Required | Grounded assistant response from server context |
 | `GET /recipes` | Public | Published recipe browsing |
 | `POST/GET /water` | Required | Create and list water logs |
@@ -148,6 +149,12 @@ the confirmed meals, their count, and totals for the requested period.
 `period.from` is inclusive and `period.to` is exclusive, even on days when a
 clock change alters the length of the local day. Days with no meals have
 zero totals.
+
+Weekly insights accept the last date of a seven-day period as
+`ending=YYYY-MM-DD` and the same optional `timeZone`. The response includes
+the period, totals, meal count, and seven chronological `days` with their
+dates, totals, and meal counts. An empty day has zero meals and zero totals.
+The `from` and `to` form continues to return a range summary and its meals.
 
 Unknown nutrients remain null in food and snapshot responses. Meal totals and
 daily/weekly totals are null for a nutrient when an included item lacks it;

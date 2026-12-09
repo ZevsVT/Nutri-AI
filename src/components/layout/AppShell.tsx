@@ -231,8 +231,17 @@ export function AppShell() {
             </section>
           )}
 
-          {activeView === "insights" && (
-            <InsightsView onNavigate={handleNavigate} />
+          {activeView === "insights" && authUser && (
+            <InsightsView key={authUser.id} revision={mealRevision}
+              onOpenDiary={() => handleNavigate("diary")} onExpired={handleExpired} />
+          )}
+          {activeView === "insights" && !authUser && (
+            <section className="card">
+              <h2>Weekly nutrition</h2>
+              {checkingSession ? <p role="status">Checking your session…</p> : (
+                <p>Sign in to see trends from your saved meals.</p>
+              )}
+            </section>
           )}
 
           {activeView === "assistant" && (

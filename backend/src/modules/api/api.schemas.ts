@@ -99,16 +99,20 @@ export const dailyNutritionSchema = z
       .optional(),
   })
   .strict();
-export const weeklyNutritionSchema = paginationSchema
-  .extend(rangeFields)
-  .refine((value) => !value.from || !value.to || value.from <= value.to, {
-    message: "from must be before or equal to to",
-    path: ["from"],
-  })
-  .refine((value) => value.from && value.to, {
-    message: "from and to are required",
-    path: ["from"],
-  });
+export const weeklyNutritionSchema = z.union([
+  z
+    .object({
+      ending: z.iso.date().transform((value) => new Date(value)),
+      timeZone: z
+        .string()
+        .max(64)
+        .refine(isTimeZone, "Invalid time zone")
+        .default("UTC"),
+    })
+    .strict(),
+  withValidRange(paginationSchema.extend({ from: date, to: date }).strict()),
+]);
+export type WeeklyNutritionQuery = z.infer<typeof weeklyNutritionSchema>;
 export const chatSchema = z
   .object({ message: z.string().trim().min(1).max(4_000) })
   .strict();

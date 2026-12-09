@@ -277,3 +277,41 @@ test("analysis lifecycle, nutrition, water, assistant, and barcode contracts are
     await app.close();
   }
 });
+
+test("weekly nutrition breaks confirmed meals into seven local calendar days", async () => {
+  const app = await buildApp({ config: config() });
+  try {
+    await createMeal(app, "user-a", "2026-08-18T17:00:00Z");
+    await createMeal(app, "user-a", "2026-08-24T17:00:00Z");
+    await createMeal(app, "user-a", "2026-08-25T17:00:00Z");
+    await createMeal(app, "user-b", "2026-08-25T10:00:00Z");
+    const response = await app.inject({
+      url: "/api/v1/nutrition/weekly?ending=2026-08-25&timeZone=Asia%2FHo_Chi_Minh",
+      headers: user("user-a"),
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const { days, mealCount, period } = response.json().data;
+    assert.equal(mealCount, 2);
+    assert.equal(days.length, 7);
+    assert.deepEqual(period, {
+      from: "2026-08-18T17:00:00.000Z",
+      to: "2026-08-25T17:00:00.000Z",
+    });
+    assert.equal(days[0].date, "2026-08-19");
+    assert.equal(days[6].date, "2026-08-25");
+    assert.deepEqual(
+      days.map((day: { mealCount: number }) => day.mealCount),
+      [1, 0, 0, 0, 0, 0, 1],
+    );
+    assert.equal(days[1].totals.calories, 0);
+
+    const legacy = await app.inject({
+      url: "/api/v1/nutrition/weekly?from=2026-08-19&to=2026-08-26",
+      headers: user("user-a"),
+    });
+    assert.equal(legacy.statusCode, 200, legacy.body);
+    assert.equal(legacy.json().data.meals.length, 2);
+  } finally {
+    await app.close();
+  }
+});

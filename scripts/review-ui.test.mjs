@@ -4,6 +4,26 @@ import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("weekly breakdown distinguishes an unlogged day from unknown nutrition", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  try {
+    const { NutrientRhythmChart } = await vite.ssrLoadModule("/src/components/insights/NutrientRhythmChart.tsx");
+    const html = renderToStaticMarkup(React.createElement(NutrientRhythmChart, {
+      days: [
+        { date: "2026-08-24", mealCount: 0, totals: { calories: 0 } },
+        { date: "2026-08-25", mealCount: 1, totals: { calories: null } },
+        { date: "2026-08-26", mealCount: 1, totals: { calories: 350 } },
+      ],
+    }));
+    assert.match(html, /No meals/);
+    assert.match(html, /Unknown/);
+    assert.match(html, /350 kcal/);
+    assert.equal((html.match(/<meter /g) ?? []).length, 1);
+  } finally {
+    await vite.close();
+  }
+});
+
 test("saved diary entries use authenticated storage URLs and editable dates", async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
   try {
