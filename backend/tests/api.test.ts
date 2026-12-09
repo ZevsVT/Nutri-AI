@@ -30,14 +30,18 @@ function imageUpload(): { payload: Buffer; contentType: string } {
   };
 }
 
-async function createMeal(app: FastifyInstance, userId: string) {
+async function createMeal(
+  app: FastifyInstance,
+  userId: string,
+  capturedAt = "2026-08-25T05:00:00.000Z",
+) {
   const response = await app.inject({
     method: "POST",
     url: "/api/v1/meals",
     headers: user(userId),
     payload: {
       mealType: "LUNCH",
-      capturedAt: "2026-08-25T05:00:00.000Z",
+      capturedAt,
       items: [
         {
           foodId: "food-demo",
@@ -130,6 +134,67 @@ test("meal CRUD is user-scoped and list responses are paginated", async () => {
       headers: user("user-a"),
     });
     assert.equal(afterDelete.statusCode, 404);
+  } finally {
+    await app.close();
+  }
+});
+
+test("daily nutrition uses the requested day, confirmed meals, and owner", async () => {
+  const app = await buildApp({ config: config() });
+  try {
+    const first = await createMeal(app, "user-a", "2026-08-24T17:00:00Z");
+    const last = await createMeal(app, "user-a", "2026-08-25T16:59:59.999Z");
+    await createMeal(app, "user-a", "2026-08-25T17:00:00Z");
+    await createMeal(app, "user-b", "2026-08-25T02:00:00Z");
+    const deleted = await createMeal(app, "user-a");
+    assert.equal(
+      (
+        await app.inject({
+          method: "DELETE",
+          url: `/api/v1/meals/${deleted}`,
+          headers: user("user-a"),
+        })
+      ).statusCode,
+      204,
+    );
+    const daily = (query: string) =>
+      app.inject({
+        url: `/api/v1/nutrition/daily?${query}`,
+        headers: user("user-a"),
+      });
+    const local = await daily("date=2026-08-25&timeZone=Asia%2FHo_Chi_Minh");
+    assert.equal(local.statusCode, 200, local.body);
+    const { meals, totals, mealCount, period } = local.json().data;
+    assert.equal(mealCount, 2);
+    assert.deepEqual(
+      meals.map((meal: { id: string }) => meal.id),
+      [first, last],
+    );
+    assert.equal(
+      totals.calories,
+      meals[0].totals.calories + meals[1].totals.calories,
+    );
+    assert.deepEqual(period, {
+      from: "2026-08-24T17:00:00.000Z",
+      to: "2026-08-25T17:00:00.000Z",
+    });
+
+    const dst = await daily("date=2026-03-08&timeZone=America%2FNew_York");
+    assert.equal(dst.statusCode, 200, dst.body);
+    assert.deepEqual(dst.json().data, {
+      period: {
+        from: "2026-03-08T05:00:00.000Z",
+        to: "2026-03-09T04:00:00.000Z",
+      },
+      totals: { calories: 0, protein: 0, carbohydrates: 0, fat: 0, fiber: 0 },
+      mealCount: 0,
+      meals: [],
+    });
+    assert.equal((await daily("date=2026-02-30")).statusCode, 400);
+    assert.equal(
+      (await daily("date=2026-08-25&timeZone=Invalid")).statusCode,
+      400,
+    );
   } finally {
     await app.close();
   }

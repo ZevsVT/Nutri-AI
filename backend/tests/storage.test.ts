@@ -216,7 +216,7 @@ test(
           userId: owner,
           imageUrl: stored.reference,
           mealType: "LUNCH",
-          capturedAt: new Date(`${date}T12:00:00Z`),
+          capturedAt: new Date("2026-08-21T17:00:00Z"),
           status: "CONFIRMED",
           confirmedAt: new Date(),
           items: {
@@ -241,10 +241,16 @@ test(
       const imageUrl = `/api/v1/storage/objects/${stored.objectId}`;
       const totals = (id: string) =>
         app.inject({
-          url: `/api/v1/nutrition/daily?date=${date}`,
+          url: `/api/v1/nutrition/daily?date=${date}&timeZone=Asia%2FHo_Chi_Minh`,
           headers: user(id),
         });
-      assert.equal((await totals(owner)).json().data.totals.calories, 125);
+      assert.deepEqual((await totals(owner)).json().data.totals, {
+        calories: 125,
+        protein: null,
+        carbohydrates: null,
+        fat: null,
+        fiber: null,
+      });
       assert.equal((await totals(other)).json().data.mealCount, 0);
       const listMeals = (id: string) =>
         app.inject({ url: "/api/v1/meals", headers: user(id) });

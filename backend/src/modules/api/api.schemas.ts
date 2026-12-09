@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { gtinSchema } from "../foods/barcode-normalization.js";
 import { paginationSchema } from "../../common/middleware/request-validation.js";
+import { isTimeZone } from "../nutrition/calendar-day.js";
 
 const id = z.string().trim().min(1).max(128);
 const date = z.coerce.date();
@@ -87,7 +88,16 @@ export const deleteMealSchema = z
   .object({ draftOnly: z.literal("true").optional() })
   .strict();
 export const dailyNutritionSchema = z
-  .object({ date: z.coerce.date() })
+  .object({
+    date: z
+      .union([z.iso.date(), z.iso.datetime({ offset: true })])
+      .transform((value) => new Date(value)),
+    timeZone: z
+      .string()
+      .max(64)
+      .refine(isTimeZone, "Invalid time zone")
+      .optional(),
+  })
   .strict();
 export const weeklyNutritionSchema = paginationSchema
   .extend(rangeFields)

@@ -147,12 +147,16 @@ export class ApiController {
       ),
     );
   dailyNutrition = async (
-    request: Request<unknown, { date: Date }>,
+    request: Request<unknown, { date: Date; timeZone?: string }>,
     reply: FastifyReply,
   ) =>
     reply.send(
       successResponse(
-        await this.service.dailyNutrition(request.user!.id, request.query.date),
+        await this.service.dailyNutrition(
+          request.user!.id,
+          request.query.date,
+          request.query.timeZone,
+        ),
       ),
     );
   weeklyNutrition = async (

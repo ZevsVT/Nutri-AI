@@ -26,6 +26,7 @@ import type { MealVisionProvider } from "../../integrations/ai/openai-vision.js"
 import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
+import { calendarDayRange } from "../nutrition/calendar-day.js";
 import {
   rankFoods,
   searchTokens,
@@ -123,6 +124,13 @@ export interface AnalysisDto {
   error?: { code: string; message: string };
 }
 
+type NutritionSummary = {
+  period: { from: string; to: string };
+  totals: NutritionTotals;
+  mealCount: number;
+  meals: MealDto[];
+};
+
 export interface BusinessApiService {
   searchFoods(input: {
     query: string;
@@ -166,7 +174,11 @@ export interface BusinessApiService {
     id: string,
     items: ReviewedMealItem[],
   ): Promise<MealDto>;
-  dailyNutrition(userId: string, date: Date): Promise<Record<string, unknown>>;
+  dailyNutrition(
+    userId: string,
+    date: Date,
+    timeZone?: string,
+  ): Promise<NutritionSummary>;
   weeklyNutrition(
     userId: string,
     from: Date,
@@ -233,6 +245,23 @@ const addTotals = (
       ? null
       : left.fiber + right.fiber,
 });
+
+function nutritionSummary(
+  meals: MealDto[],
+  from: Date,
+  to: Date,
+): NutritionSummary {
+  return {
+    period: { from: from.toISOString(), to: to.toISOString() },
+    totals: meals.reduce(
+      (sum, meal) => addTotals(sum, meal.totals),
+      emptyTotals(),
+    ),
+    mealCount: meals.length,
+    meals,
+  };
+}
+
 const pageOf = <T>(rows: T[], page: number, pageSize: number) =>
   rows.slice((page - 1) * pageSize, page * pageSize);
 
@@ -548,16 +577,24 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     return this.publicMeal(meal);
   }
 
-  async dailyNutrition(userId: string, date: Date) {
-    const day = date.toISOString().slice(0, 10);
+  async dailyNutrition(userId: string, date: Date, timeZone = "UTC") {
+    const { from, to } = calendarDayRange(date, timeZone);
     const meals = this.meals.filter(
       (meal) =>
         meal.userId === userId &&
         !meal.deleted &&
         meal.status === "CONFIRMED" &&
-        meal.capturedAt.slice(0, 10) === day,
+        new Date(meal.capturedAt) >= from &&
+        new Date(meal.capturedAt) < to,
     );
-    return this.summary(meals);
+    meals.sort((left, right) =>
+      left.capturedAt.localeCompare(right.capturedAt),
+    );
+    return nutritionSummary(
+      meals.map((meal) => this.publicMeal(meal)),
+      from,
+      to,
+    );
   }
   async weeklyNutrition(userId: string, from: Date, to: Date) {
     const meals = this.meals.filter(
@@ -1331,11 +1368,8 @@ export class PrismaBusinessApiService implements BusinessApiService {
     return this.getMeal(userId, mealId);
   }
 
-  async dailyNutrition(userId: string, date: Date) {
-    const from = new Date(date);
-    from.setUTCHours(0, 0, 0, 0);
-    const to = new Date(from);
-    to.setUTCDate(to.getUTCDate() + 1);
+  async dailyNutrition(userId: string, date: Date, timeZone = "UTC") {
+    const { from, to } = calendarDayRange(date, timeZone);
     return this.aggregateNutrition(userId, from, to);
   }
   async weeklyNutrition(userId: string, from: Date, to: Date) {
@@ -1599,31 +1633,10 @@ export class PrismaBusinessApiService implements BusinessApiService {
       include: { items: { include: { nutritionSnapshot: true } } },
       orderBy: { capturedAt: "asc" },
     });
-    const totals = meals
-      .flatMap((meal) => meal.items)
-      .reduce(
-        (sum, item) =>
-          addTotals(
-            sum,
-            item.nutritionSnapshot
-              ? {
-                  calories: nullableNumber(item.nutritionSnapshot.calories),
-                  protein: nullableNumber(item.nutritionSnapshot.protein),
-                  carbohydrates: nullableNumber(
-                    item.nutritionSnapshot.carbohydrates,
-                  ),
-                  fat: nullableNumber(item.nutritionSnapshot.fat),
-                  fiber: nullableNumber(item.nutritionSnapshot.fiber),
-                }
-              : unknownTotals(),
-          ),
-        emptyTotals(),
-      );
-    return {
-      period: { from: from.toISOString(), to: to.toISOString() },
-      totals,
-      mealCount: meals.length,
-      meals: meals.map((meal) => this.mealDto(meal)),
-    };
+    return nutritionSummary(
+      meals.map((meal) => this.mealDto(meal)),
+      from,
+      to,
+    );
   }
 }
