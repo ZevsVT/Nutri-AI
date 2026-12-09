@@ -249,17 +249,17 @@ test(
           404,
         );
       }
-      assert.equal(
-        (
-          await app.inject({
-            method: "PATCH",
-            url: detailUrl,
-            headers,
-            payload: { mealType: "DINNER" },
-          })
-        ).statusCode,
-        409,
-      );
+      const reclassified = await app.inject({
+        method: "PATCH",
+        url: detailUrl,
+        headers,
+        payload: { mealType: "DINNER" },
+      });
+      assert.equal(reclassified.statusCode, 200, reclassified.body);
+      assert.equal(reclassified.json().data.mealType, "DINNER");
+      assert.equal(reclassified.json().data.capturedAt, manual.capturedAt);
+      assert.deepEqual(reclassified.json().data.items, manual.items);
+      assert.deepEqual(reclassified.json().data.totals, manual.totals);
       assert.equal(
         (
           await app.inject({
