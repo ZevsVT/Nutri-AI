@@ -135,11 +135,25 @@ export const waterSchema = z
   .object({
     amountMl: z.coerce.number().int().positive().max(100_000),
     loggedAt: date,
+    clientEntryId: z.uuid().optional(),
   })
   .strict();
 export const waterListSchema = withValidRange(
   paginationSchema.extend(rangeFields).strict(),
 );
+export const plantFoodSchema = z
+  .object({
+    date: z.iso.date().transform((value) => new Date(value)),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .regex(/\p{L}/u, "Enter a plant food name"),
+  })
+  .strict();
+export type PlantFoodBody = z.infer<typeof plantFoodSchema>;
+export type WaterBody = z.infer<typeof waterSchema>;
 export const insightsSchema = paginationSchema.strict();
 export const barcodeSchema = z
   .object({

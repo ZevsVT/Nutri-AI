@@ -20,6 +20,8 @@ import { ProfileView } from "../profile/ProfileView";
 import { initialMeals, initialUserProfile } from "../../data";
 import type { ChatMessage, UserGoals, UserProfile, View } from "../../types";
 import type { SavedMeal } from "../../services/mealService";
+import { getDailyHabits } from "../../services/habitService";
+import { localDay } from "../../services/nutritionService";
 
 const initialChatMessages: ChatMessage[] = [
   {
@@ -47,8 +49,6 @@ export function AppShell() {
   const [mealRevision, setMealRevision] = useState(0);
   const [selectedMealId, setSelectedMealId] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile>(initialUserProfile);
-  const [waterMl, setWaterMl] = useState(0);
-  const [plantCount, setPlantCount] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
@@ -72,8 +72,6 @@ export function AppShell() {
     setIsQuickLogOpen(false);
     setIsBarcodeOpen(false);
     setSelectedMealId(null);
-    setWaterMl(0);
-    setPlantCount(0);
   }, []);
   const handleExpired = useCallback(() => {
     handleSession(null);
@@ -92,16 +90,6 @@ export function AppShell() {
   const openBarcode = () => {
     if (authUser) setIsBarcodeOpen(true);
     else setIsAccountOpen(true);
-  };
-
-  const handleAddWater = (amount: number) => {
-    setWaterMl((w) => Math.min(5000, w + amount));
-    setToastMessage(`Added ${amount} ml water to your hydration tracker`);
-  };
-
-  const handleIncrementPlants = () => {
-    setPlantCount((p) => Math.min(12, p + 1));
-    setToastMessage("Added +1 plant food type to daily diversity score");
   };
 
   const handleUpdateGoals = (newGoals: UserGoals) => {
@@ -138,11 +126,17 @@ export function AppShell() {
     setChatMessages((prev) => [...prev, userMsg, assistantMsg]);
   };
 
-  const handleExportData = () => {
+  const handleExportData = async () => {
+    const habits = authUser ? await getDailyHabits(localDay()).catch(() => null) : null;
+    if (authUser && !habits) {
+      setToastMessage("Could not load today’s habits for export. Try again.");
+      return;
+    }
     const dataObj = {
       userProfile,
-      waterMl,
-      plantCount,
+      waterMl: habits?.waterMl ?? 0,
+      plantCount: habits?.plants.length ?? 0,
+      ...(habits ? { plants: habits.plants } : {}),
       ...(authUser ? {} : { meals: initialMeals }),
       chatMessages,
       exportedAt: new Date().toISOString(),
@@ -188,10 +182,6 @@ export function AppShell() {
               key={authUser.id}
               goals={userProfile.goals}
               revision={mealRevision}
-              waterMl={waterMl}
-              plantCount={plantCount}
-              onAddWater={handleAddWater}
-              onIncrementPlants={handleIncrementPlants}
               onSelectMeal={(id) => {
                 setSelectedMealId(id);
                 handleNavigate("diary");

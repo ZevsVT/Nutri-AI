@@ -32,6 +32,7 @@ import {
   idParamsSchema,
   insightsSchema,
   listMealsSchema,
+  plantFoodSchema,
   recipesSchema,
   updateMealSchema,
   waterListSchema,
@@ -343,6 +344,16 @@ export async function registerRoutes(
     `${API_PREFIX}/water`,
     { ...privateRoute, ...validate("query", waterListSchema) },
     handler(apiController.listWater),
+  );
+  app.get(
+    `${API_PREFIX}/habits/daily`,
+    { ...privateRoute, ...validate("query", dailyNutritionSchema) },
+    handler(apiController.dailyHabits),
+  );
+  app.post(
+    `${API_PREFIX}/habits/plants`,
+    { ...privateRoute, ...validate("body", plantFoodSchema) },
+    handler(apiController.logPlantFood),
   );
   app.get(
     `${API_PREFIX}/insights`,

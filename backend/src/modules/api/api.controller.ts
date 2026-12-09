@@ -8,8 +8,10 @@ import type {
   DeleteMealQuery,
   FoodSearchQuery,
   ListMealsQuery,
+  PlantFoodBody,
   UpdateMealBody,
   WeeklyNutritionQuery,
+  WaterBody,
 } from "./api.schemas.js";
 
 type Params = { id: string };
@@ -188,10 +190,7 @@ export class ApiController {
       meta: pageMeta(request.query.page, request.query.pageSize, result.total),
     });
   };
-  createWater = async (
-    request: Request<{ amountMl: number; loggedAt: Date }>,
-    reply: FastifyReply,
-  ) =>
+  createWater = async (request: Request<WaterBody>, reply: FastifyReply) =>
     reply
       .code(201)
       .send(
@@ -215,6 +214,25 @@ export class ApiController {
       meta: pageMeta(request.query.page, request.query.pageSize, result.total),
     });
   };
+  dailyHabits = async (
+    request: Request<unknown, { date: Date; timeZone?: string }>,
+    reply: FastifyReply,
+  ) =>
+    reply.send(
+      successResponse(
+        await this.service.dailyHabits(
+          request.user!.id,
+          request.query.date,
+          request.query.timeZone,
+        ),
+      ),
+    );
+  logPlantFood = async (request: Request<PlantFoodBody>, reply: FastifyReply) =>
+    reply.send(
+      successResponse(
+        await this.service.logPlantFood(request.user!.id, request.body),
+      ),
+    );
   listInsights = async (
     request: Request<unknown, { page: number; pageSize: number }>,
     reply: FastifyReply,

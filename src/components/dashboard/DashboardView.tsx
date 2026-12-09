@@ -7,14 +7,11 @@ import { DailyHero } from "./DailyHero";
 import { MetricGrid } from "./MetricGrid";
 import { TodayMeals } from "./TodayMeals";
 import { QuickHabitTracker } from "./QuickHabitTracker";
+import { useDailyHabits } from "./useDailyHabits";
 
 interface DashboardViewProps {
   goals: UserGoals;
   revision: number;
-  waterMl: number;
-  plantCount: number;
-  onAddWater: (amountMl: number) => void;
-  onIncrementPlants: () => void;
   onSelectMeal: (id: string) => void;
   onNavigate: (view: View) => void;
   onExpired: () => void;
@@ -28,15 +25,12 @@ type DailyResult = { key: string } & (
 export function DashboardView({
   goals,
   revision,
-  waterMl,
-  plantCount,
-  onAddWater,
-  onIncrementPlants,
   onSelectMeal,
   onNavigate,
   onExpired,
 }: DashboardViewProps) {
   const [day, setDay] = useState(localDay);
+  const habits = useDailyHabits(day, onExpired);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<DailyResult | null>(null);
   const key = `${day}:${revision}:${retry}`;
@@ -94,16 +88,34 @@ export function DashboardView({
         <>
           <DailyHero onAnalyze={() => onNavigate("analyze")} totals={current.data.totals}
             goals={goals} mealCount={current.data.mealCount} />
-          <MetricGrid totals={{ ...current.data.totals, water: waterMl }} goals={goals} />
-          <div className="dashboard-content-split">
-            <TodayMeals meals={current.data.meals} onSelectMeal={onSelectMeal}
-              onAddMeal={() => onNavigate("analyze")} onViewDiary={() => onNavigate("diary")} />
-            <QuickHabitTracker waterMl={waterMl} targetWaterMl={goals.waterMl}
-              onAddWater={onAddWater} plantCount={plantCount}
-              targetPlantCount={goals.plantDiversityTarget} onIncrementPlants={onIncrementPlants} />
-          </div>
+          <MetricGrid totals={{ ...current.data.totals, water: habits.current?.data?.waterMl ?? null }} goals={goals} />
         </>
       )}
+      <div className="dashboard-content-split">
+        {current && "data" in current && (
+          <TodayMeals meals={current.data.meals} onSelectMeal={onSelectMeal}
+            onAddMeal={() => onNavigate("analyze")} onViewDiary={() => onNavigate("diary")} />
+        )}
+        <section className="habit-tracker-card">
+          <h3>Daily habits</h3>
+          {!habits.current && <p role="status">Loading today’s habits…</p>}
+          {habits.current?.data === null && (
+            <p role="alert">Could not load today’s habits. <Button onClick={habits.reload}>Try again</Button></p>
+          )}
+          {habits.current?.data && (
+            <QuickHabitTracker habits={habits.current.data} goals={goals}
+              disabled={habits.busy || !!habits.retry} onAddWater={habits.addWater} onAddPlant={habits.addPlant} />
+          )}
+          {habits.busy && <p role="status">Saving habit…</p>}
+          {habits.retry && (
+            <div role="alert">
+              <p>Could not confirm the save.</p>
+              <Button onClick={habits.retry}>Retry save</Button>
+              <Button onClick={habits.cancelRetry}>Refresh habits</Button>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
