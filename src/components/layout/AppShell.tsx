@@ -17,9 +17,8 @@ import { InsightsView } from "../insights/InsightsView";
 import { AssistantView } from "../assistant/AssistantView";
 import { RecipesView } from "../recipes/RecipesView";
 import { ProfileView } from "../profile/ProfileView";
-import { MealDetailModal } from "../diary/MealDetailModal";
 import { initialMeals, initialUserProfile } from "../../data";
-import type { ChatMessage, Meal, UserGoals, UserProfile, View } from "../../types";
+import type { ChatMessage, UserGoals, UserProfile, View } from "../../types";
 import type { SavedMeal } from "../../services/mealService";
 
 const initialChatMessages: ChatMessage[] = [
@@ -48,13 +47,12 @@ export function AppShell() {
   const [mealRevision, setMealRevision] = useState(0);
   const [selectedMealId, setSelectedMealId] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile>(initialUserProfile);
-  const [waterMl, setWaterMl] = useState<number>(1400);
-  const [plantCount, setPlantCount] = useState<number>(4);
+  const [waterMl, setWaterMl] = useState(0);
+  const [plantCount, setPlantCount] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
   const [isBarcodeOpen, setIsBarcodeOpen] = useState(false);
-  const [selectedMealForModal, setSelectedMealForModal] = useState<Meal | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(initialChatMessages);
 
   const activeTitle = useMemo(() => {
@@ -74,6 +72,8 @@ export function AppShell() {
     setIsQuickLogOpen(false);
     setIsBarcodeOpen(false);
     setSelectedMealId(null);
+    setWaterMl(0);
+    setPlantCount(0);
   }, []);
   const handleExpired = useCallback(() => {
     handleSession(null);
@@ -183,17 +183,31 @@ export function AppShell() {
             </Button>
           )}
           {activeView === "food-reviews" && <ReviewWorkspace onSession={handleSession} />}
-          {activeView === "dashboard" && (
+          {activeView === "dashboard" && authUser && (
             <DashboardView
-              meals={initialMeals}
-              userProfile={userProfile}
+              key={authUser.id}
+              goals={userProfile.goals}
+              revision={mealRevision}
               waterMl={waterMl}
               plantCount={plantCount}
               onAddWater={handleAddWater}
               onIncrementPlants={handleIncrementPlants}
-              onSelectMeal={(m) => setSelectedMealForModal(m)}
+              onSelectMeal={(id) => {
+                setSelectedMealId(id);
+                handleNavigate("diary");
+              }}
               onNavigate={handleNavigate}
+              onExpired={handleExpired}
             />
+          )}
+
+          {activeView === "dashboard" && !authUser && (
+            <section className="card">
+              <h2>Today’s nutrition</h2>
+              {checkingSession ? <p role="status">Checking your session…</p> : (
+                <p>Sign in to see your meals and daily nutrition totals.</p>
+              )}
+            </section>
           )}
 
           {activeView === "analyze" && authUser && (
@@ -267,12 +281,6 @@ export function AppShell() {
         <BarcodeScannerModal onClose={() => setIsBarcodeOpen(false)} onSaveMeal={handleSavedMeal}
           onExpired={handleExpired} onManual={() => { setIsBarcodeOpen(false); openQuickLog(); }} />
       )}
-
-      <MealDetailModal
-        meal={selectedMealForModal}
-        isOpen={selectedMealForModal !== null}
-        onClose={() => setSelectedMealForModal(null)}
-      />
 
       <Toast
         message={toastMessage}
