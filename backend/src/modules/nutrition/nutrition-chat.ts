@@ -2,10 +2,8 @@ import type {
   NutritionChatProvider,
   NutritionChatTurn,
 } from "../../integrations/ai/openai-nutrition-chat.js";
-import type {
-  BusinessApiService,
-  NutritionTotals,
-} from "../api/api.service.js";
+import type { BusinessApiService } from "../api/api.service.js";
+import { nutritionTargets } from "./goal-comparisons.js";
 import { calendarDate } from "./calendar-day.js";
 
 const nutrients = [
@@ -32,13 +30,7 @@ export async function answerNutritionQuestion(
     new Date(date),
     timeZone,
   );
-  const targets: NutritionTotals = {
-    calories: goals.calories,
-    protein: goals.protein,
-    carbohydrates: goals.carbs,
-    fat: goals.fat,
-    fiber: goals.fiber,
-  };
+  const targets = nutritionTargets(goals);
   const evidence = { date, timeZone, mealCount, totals, targets };
   const context = ["confirmed_meals", "daily_nutrition", "nutrition_goals"];
   const answer = await provider

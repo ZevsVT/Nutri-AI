@@ -29,6 +29,10 @@ import type {
 } from "../../integrations/ai/openai-nutrition-chat.js";
 import { answerNutritionQuestion } from "../nutrition/nutrition-chat.js";
 import { explainConfirmedMeal } from "../nutrition/meal-explanation.js";
+import {
+  nutritionTargets,
+  weeklyGoalComparisons,
+} from "../nutrition/goal-comparisons.js";
 import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
@@ -351,20 +355,26 @@ async function weeklySummary(
     from: Date,
     to: Date,
   ) => Promise<NutritionSummary> | NutritionSummary,
+  getSettings: () => Promise<NutritionSettings>,
 ) {
   if (!("ending" in query)) return aggregate(query.from, query.to);
   const days = calendarWeek(query.ending, query.timeZone);
-  const { meals, ...summary } = await aggregate(days[0]!.from, days.at(-1)!.to);
+  const [{ meals, ...summary }, { goals }] = await Promise.all([
+    aggregate(days[0]!.from, days.at(-1)!.to),
+    getSettings(),
+  ]);
+  const daily = days.map(({ date, from, to }) => {
+    const dayMeals = meals.filter((meal) => {
+      const capturedAt = new Date(meal.capturedAt);
+      return capturedAt >= from && capturedAt < to;
+    });
+    const { totals, mealCount } = nutritionSummary(dayMeals, from, to);
+    return { date, totals, mealCount };
+  });
   return {
     ...summary,
-    days: days.map(({ date, from, to }) => {
-      const dayMeals = meals.filter((meal) => {
-        const capturedAt = new Date(meal.capturedAt);
-        return capturedAt >= from && capturedAt < to;
-      });
-      const { totals, mealCount } = nutritionSummary(dayMeals, from, to);
-      return { date, totals, mealCount };
-    }),
+    days: daily,
+    personalInsights: weeklyGoalComparisons(daily, nutritionTargets(goals)),
   };
 }
 
@@ -701,8 +711,10 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     return this.aggregateNutrition(userId, from, to);
   }
   async weeklyNutrition(userId: string, query: WeeklyNutritionQuery) {
-    return weeklySummary(query, (from, to) =>
-      this.aggregateNutrition(userId, from, to),
+    return weeklySummary(
+      query,
+      (from, to) => this.aggregateNutrition(userId, from, to),
+      () => this.nutritionSettings(userId),
     );
   }
   private aggregateNutrition(userId: string, from: Date, to: Date) {
@@ -1522,8 +1534,10 @@ export class PrismaBusinessApiService implements BusinessApiService {
     return this.aggregateNutrition(userId, from, to);
   }
   async weeklyNutrition(userId: string, query: WeeklyNutritionQuery) {
-    return weeklySummary(query, (from, to) =>
-      this.aggregateNutrition(userId, from, to),
+    return weeklySummary(
+      query,
+      (from, to) => this.aggregateNutrition(userId, from, to),
+      () => this.nutritionSettings(userId),
     );
   }
   chat(userId: string, message: string, history: NutritionChatTurn[] = []) {

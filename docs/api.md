@@ -174,6 +174,10 @@ Weekly insights accept the last date of a seven-day period as
 `ending=YYYY-MM-DD` and the same optional `timeZone`. The response includes
 the period, totals, meal count, and seven chronological `days` with their
 dates, totals, and meal counts. An empty day has zero meals and zero totals.
+The `personalInsights` object compares each nutrient’s mean daily total
+with the account's current goal. It reports the number of logged days with
+complete data and the number at or above the goal. Unlogged days and
+unknown daily totals are excluded from the averages.
 The `from` and `to` form continues to return a range summary and its meals.
 
 Water logs accept `amountMl`, `loggedAt`, and an optional UUID
