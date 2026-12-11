@@ -2,8 +2,12 @@ import { useState } from "react";
 import { Modal } from "../common/Modal";
 import type { CatalogRecipe } from "../../services/recipeService";
 
-export function RecipeDetailModal({ recipe, onClose }: { recipe: CatalogRecipe; onClose: () => void }) {
-  const [chosenServings, setChosenServings] = useState(String(recipe.servings));
+export function RecipeDetailModal({ recipe, initialServings = recipe.servings, onClose }: {
+  recipe: CatalogRecipe;
+  initialServings?: number;
+  onClose: () => void;
+}) {
+  const [chosenServings, setChosenServings] = useState(String(initialServings));
   const servings = Number(chosenServings);
   const scale = Number.isInteger(servings) && servings > 0 && servings <= 50 ? servings / Math.max(1, recipe.servings) : 1;
 

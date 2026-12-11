@@ -38,6 +38,11 @@ import {
   recipeDetails,
   recipeDto,
 } from "../nutrition/recipe-recommendations.js";
+import {
+  mealPlanDto,
+  planMeals,
+  type MealPlanInput,
+} from "../nutrition/meal-planning.js";
 import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
@@ -223,6 +228,11 @@ export interface BusinessApiService {
     userId: string,
     input: { page: number; pageSize: number },
   ): Promise<{ data: Record<string, unknown>[]; total: number }>;
+  readMealPlan(userId: string): Promise<ReturnType<typeof mealPlanDto> | null>;
+  generateMealPlan(
+    userId: string,
+    input: MealPlanInput,
+  ): Promise<ReturnType<typeof mealPlanDto>>;
   createWater(
     userId: string,
     input: WaterBody,
@@ -764,6 +774,15 @@ export class InMemoryBusinessApiService implements BusinessApiService {
   }
   async recommendRecipes() {
     return { data: [], total: 0 };
+  }
+  async readMealPlan() {
+    return null;
+  }
+  async generateMealPlan(): Promise<never> {
+    throw new AppError(
+      "NUTRITION_DATA_UNAVAILABLE",
+      "No published recipes are available",
+    );
   }
   async createWater(userId: string, input: WaterBody) {
     const existing =
@@ -1600,15 +1619,37 @@ export class PrismaBusinessApiService implements BusinessApiService {
     userId: string,
     { page, pageSize }: { page: number; pageSize: number },
   ) {
-    const [rows, { preferences }] = await Promise.all([
+    const { recipes } = await this.mealPlanningOptions(userId);
+    return { data: pageOf(recipes, page, pageSize), total: recipes.length };
+  }
+  async readMealPlan(userId: string) {
+    const row = await this.prisma.mealPlan.findUnique({ where: { userId } });
+    if (!row) return null;
+    const { recipes, energyGoal } = await this.mealPlanningOptions(userId);
+    return mealPlanDto(row.snapshot, recipes, energyGoal);
+  }
+  async generateMealPlan(userId: string, input: MealPlanInput) {
+    const { recipes, energyGoal } = await this.mealPlanningOptions(userId);
+    const snapshot = planMeals(input, recipes);
+    await this.prisma.mealPlan.upsert({
+      where: { userId },
+      create: { userId, snapshot },
+      update: { snapshot },
+    });
+    return mealPlanDto(snapshot, recipes, energyGoal);
+  }
+  private async mealPlanningOptions(userId: string) {
+    const [rows, { preferences, goals }] = await Promise.all([
       this.prisma.recipe.findMany({
         where: { status: "PUBLISHED", cuisine: "Vietnamese" },
         include: recipeDetails,
       }),
       this.nutritionSettings(userId),
     ]);
-    const ranked = rankVietnameseRecipes(rows.map(recipeDto), preferences);
-    return { data: pageOf(ranked, page, pageSize), total: ranked.length };
+    return {
+      recipes: rankVietnameseRecipes(rows.map(recipeDto), preferences),
+      energyGoal: goals.calories,
+    };
   }
   async createWater(userId: string, input: WaterBody) {
     const data = { userId, ...input };

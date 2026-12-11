@@ -16,6 +16,7 @@ import type {
   WaterBody,
 } from "./api.schemas.js";
 import { calendarDayRange } from "../nutrition/calendar-day.js";
+import type { MealPlanInput } from "../nutrition/meal-planning.js";
 
 type Params = { id: string };
 type Request<T = unknown, Q = unknown, P = unknown> = FastifyRequest<{
@@ -223,6 +224,19 @@ export class ApiController {
       meta: pageMeta(page, pageSize, result.total),
     });
   };
+  readMealPlan = async (request: Request, reply: FastifyReply) =>
+    reply.send(
+      successResponse(await this.service.readMealPlan(request.user!.id)),
+    );
+  generateMealPlan = async (
+    request: Request<MealPlanInput>,
+    reply: FastifyReply,
+  ) =>
+    reply.send(
+      successResponse(
+        await this.service.generateMealPlan(request.user!.id, request.body),
+      ),
+    );
   createWater = async (request: Request<WaterBody>, reply: FastifyReply) =>
     reply
       .code(201)
