@@ -1,14 +1,11 @@
 import { Icon, type IconName } from "../../icons";
 import type { UserGoals } from "../../types";
 import { getPercent } from "../../services/nutritionEngine";
+import { nutritionValue } from "../../services/nutritionService";
+import type { SavedNutrition } from "../../services/mealService";
 
 interface MetricGridProps {
-  totals: {
-    calories: number;
-    protein: number;
-    fiber: number;
-    water: number;
-  };
+  totals: Pick<SavedNutrition, "calories" | "protein" | "fiber"> & { water: number };
   goals: UserGoals;
 }
 
@@ -18,7 +15,7 @@ interface MetricItemProps {
   label: string;
   value: string;
   target: string;
-  progress: number;
+  progress: number | null;
   note: string;
 }
 
@@ -38,12 +35,12 @@ function MetricItem({ icon, type, label, value, target, progress, note }: Metric
         </div>
       </div>
       <div>
-        <div className="metric-progress-track">
+        {progress !== null && <div className="metric-progress-track">
           <div
             className={`metric-progress-fill metric-progress-fill--${type}`}
             style={{ width: `${Math.min(100, progress)}%` }}
           />
-        </div>
+        </div>}
         <p style={{ fontSize: "0.6875rem", color: "var(--text-muted)", marginTop: "6px" }}>
           {note}
         </p>
@@ -53,9 +50,9 @@ function MetricItem({ icon, type, label, value, target, progress, note }: Metric
 }
 
 export function MetricGrid({ totals, goals }: MetricGridProps) {
-  const calPercent = getPercent(totals.calories, goals.calories);
-  const proteinPercent = getPercent(totals.protein, goals.protein);
-  const fiberPercent = getPercent(totals.fiber, goals.fiber);
+  const calPercent = totals.calories === null ? null : getPercent(totals.calories, goals.calories);
+  const proteinPercent = totals.protein === null ? null : getPercent(totals.protein, goals.protein);
+  const fiberPercent = totals.fiber === null ? null : getPercent(totals.fiber, goals.fiber);
   const waterPercent = getPercent(totals.water, goals.waterMl);
 
   return (
@@ -64,28 +61,28 @@ export function MetricGrid({ totals, goals }: MetricGridProps) {
         icon="flame"
         type="calories"
         label="Energy (Calories)"
-        value={`${totals.calories}`}
+        value={nutritionValue(totals.calories, "kcal")}
         target={`${goals.calories} kcal`}
         progress={calPercent}
-        note={`${Math.max(0, goals.calories - totals.calories)} kcal remaining`}
+        note={totals.calories === null ? "Incomplete meal nutrition" : `${nutritionValue(Math.max(0, goals.calories - totals.calories), "kcal")} remaining`}
       />
       <MetricItem
         icon="utensils"
         type="protein"
         label="Protein"
-        value={`${totals.protein} g`}
+        value={nutritionValue(totals.protein, "g")}
         target={`${goals.protein} g`}
         progress={proteinPercent}
-        note={`${proteinPercent}% of daily target`}
+        note={proteinPercent === null ? "Incomplete meal nutrition" : `${proteinPercent}% of daily target`}
       />
       <MetricItem
         icon="leaf"
         type="fiber"
         label="Fiber"
-        value={`${totals.fiber} g`}
+        value={nutritionValue(totals.fiber, "g")}
         target={`${goals.fiber} g`}
         progress={fiberPercent}
-        note="Add fresh fruit or greens"
+        note={fiberPercent === null ? "Incomplete meal nutrition" : `${fiberPercent}% of daily target`}
       />
       <MetricItem
         icon="water"

@@ -4,6 +4,40 @@ import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("dashboard reads the local calendar day and displays unknown saved nutrients", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  const originalFetch = globalThis.fetch;
+  try {
+    const { getDailyNutrition } = await vite.ssrLoadModule("/src/services/nutritionService.ts");
+    const { TodayMeals } = await vite.ssrLoadModule("/src/components/dashboard/TodayMeals.tsx");
+    const totals = { calories: 385, protein: null, carbohydrates: 44, fat: 12, fiber: null };
+    const meal = { id: "saved-meal", mealType: "LUNCH", name: "Saved lunch",
+      capturedAt: "2026-08-25T05:00:00Z", totals };
+    const daily = { totals, meals: [meal], mealCount: 1 };
+    const { signal } = new AbortController();
+    globalThis.fetch = async (url, options) => {
+      const query = new URLSearchParams(url.split("?")[1]);
+      assert.ok(url.split("?")[0].endsWith("/nutrition/daily"));
+      assert.equal(query.get("date"), "2026-08-25");
+      assert.equal(query.get("timeZone"), Intl.DateTimeFormat().resolvedOptions().timeZone);
+      assert.equal(options.credentials, "include");
+      assert.equal(options.signal, signal);
+      return Response.json({ success: true, data: daily });
+    };
+    const result = await getDailyNutrition("2026-08-25", signal);
+    const props = { onSelectMeal() {}, onAddMeal() {}, onViewDiary() {} };
+    const html = renderToStaticMarkup(React.createElement(TodayMeals, { ...props, meals: result.meals }));
+    assert.match(html, /Saved lunch/);
+    assert.match(html, /385 kcal/);
+    assert.match(html, /Protein Unknown/);
+    const empty = renderToStaticMarkup(React.createElement(TodayMeals, { ...props, meals: [] }));
+    assert.match(empty, /No confirmed meals today/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await vite.close();
+  }
+});
+
 test("barcode lookup preserves digits and writes only a reviewed, sourced product", async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
   const originalFetch = globalThis.fetch;

@@ -134,26 +134,3 @@ export function QuickHabitTracker({
     </div>
   );
 }
-
-export function DailyInsightCard({ onAskAI }: { onAskAI: () => void }) {
-  return (
-    <article className="ai-insight-box">
-      <div className="ai-insight-badge">
-        <Icon name="sparkles" size={13} />
-        NutriAI Observation
-      </div>
-      <h4>Consistent Protein Distribution</h4>
-      <p>
-        You have included a high-quality protein source across breakfast, lunch, and your afternoon snack. For dinner, pairing lean protein with steamed leafy greens will optimize nutrient absorption.
-      </p>
-      <button
-        type="button"
-        className="ai-insight-cta"
-        onClick={onAskAI}
-      >
-        <span>Ask AI what to cook for dinner</span>
-        <Icon name="arrow" size={14} />
-      </button>
-    </article>
-  );
-}
