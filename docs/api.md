@@ -46,7 +46,7 @@ request ID and server logs for diagnosis.
 | `POST /meal-analysis` | Required | Accept an image/input reference and create a pending job |
 | `GET /meal-analysis/:id` | Required | Poll `PENDING`, `PROCESSING`, `READY`, or `FAILED` |
 | `POST /meal-analysis/:id/confirm` | Required | Apply reviewed items and persist snapshots |
-| `GET /nutrition/daily?date=` | Required | Confirmed meal totals for a day |
+| `GET /nutrition/daily?date=&timeZone=` | Required | Confirmed meal totals for a calendar day |
 | `GET /nutrition/weekly?from=&to=` | Required | Confirmed meal totals for a period |
 | `POST /ai/chat` | Required | Grounded assistant response from server context |
 | `GET /recipes` | Public | Published recipe browsing |
@@ -139,6 +139,13 @@ explicit `AVAILABLE`, `PARTIAL` or `UNAVAILABLE` nutrition availability.
 Known identity can resolve without nutrition; unknown or inactive mappings
 return HTTP 200 `UNRESOLVED` with null product/source. The endpoint never saves
 a meal. See [packaged foods](packaged-foods.md) for examples, sources and imports.
+
+Daily nutrition accepts a calendar date (`YYYY-MM-DD`) and an optional time
+zone such as `Asia/Ho_Chi_Minh`. It defaults to UTC. The response includes
+the confirmed meals, their count, and totals for the requested period.
+`period.from` is inclusive and `period.to` is exclusive, even on days when a
+clock change alters the length of the local day. Days with no meals have
+zero totals.
 
 Unknown nutrients remain null in food and snapshot responses. Meal totals and
 daily/weekly totals are null for a nutrient when an included item lacks it;
