@@ -214,7 +214,7 @@ export function AppShell() {
           )}
 
           {activeView === "recipes" && (
-            <RecipesView key={authUser?.id ?? "guest"} signedIn={!!authUser}
+            <RecipesView key={authUser?.id ?? "guest"} signedIn={!!authUser} timeZone={timeZone}
               onEditPreferences={() => handleNavigate("profile")} onExpired={handleExpired} />
           )}
 

@@ -15,6 +15,7 @@ import {
   rankVietnameseRecipes,
   type RecipeDto,
 } from "../src/modules/nutrition/recipe-recommendations.js";
+import { planMeals } from "../src/modules/nutrition/meal-planning.js";
 
 function config(): AppConfig {
   return loadConfig({
@@ -342,6 +343,127 @@ test(
           .json()
           .data.some((item: { id: string }) => item.id === tofu.id),
       );
+    } finally {
+      await app.close();
+      await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });
+      await prisma.$disconnect();
+    }
+  },
+);
+
+test("meal planning rotates matching recipes and keeps unsupported meal slots empty", () => {
+  const recipe = (
+    id: string,
+    mealTypes: RecipeDto["mealTypes"],
+  ): RecipeDto & { matchedFoods: string[] } => ({
+    id,
+    name: { vi: id, en: null },
+    description: null,
+    cuisine: "Vietnamese",
+    servings: 2,
+    prepTime: 5,
+    cookTime: 5,
+    difficulty: "EASY",
+    mealTypes,
+    dietTags: [],
+    instructions: [],
+    ingredients: [],
+    nutrition: null,
+    matchedFoods: [],
+  });
+  const snapshot = planMeals(
+    {
+      startDate: "2026-12-31",
+      days: 2,
+      servings: 3,
+      mealTypes: ["DINNER", "LUNCH"],
+    },
+    [recipe("first", ["LUNCH"]), recipe("second", ["LUNCH"])],
+  );
+  assert.deepEqual(snapshot.entries, [
+    { date: "2026-12-31", mealType: "LUNCH", recipeId: "first" },
+    { date: "2026-12-31", mealType: "DINNER", recipeId: null },
+    { date: "2027-01-01", mealType: "LUNCH", recipeId: "second" },
+    { date: "2027-01-01", mealType: "DINNER", recipeId: null },
+  ]);
+});
+
+test(
+  "PostgreSQL persists account plans and suppresses recipes after exclusions change",
+  {
+    skip: !process.env.DATABASE_URL && "DATABASE_URL is not configured",
+  },
+  async () => {
+    const prisma = new PrismaClient();
+    const owner = randomUUID();
+    const other = randomUUID();
+    const service = new PrismaBusinessApiService(prisma);
+    const app = await buildApp({
+      config: config(),
+      businessApiService: service,
+    });
+    try {
+      await prisma.user.createMany({
+        data: [owner, other].map((id) => ({ id, email: `${id}@test.local` })),
+      });
+      const preferences = {
+        timeZone: "UTC",
+        dietaryPreference: "vegan",
+        foodPreferences: ["gạo"],
+        foodExclusions: [],
+      };
+      await service.updateNutritionSettings(owner, { preferences });
+      const url = "/api/v1/meal-plan";
+      const headers = user(owner);
+      const input = {
+        startDate: "2026-12-31",
+        days: 2,
+        servings: 3,
+        mealTypes: ["BREAKFAST", "DINNER"],
+      };
+      const generate = (payload: object) =>
+        app.inject({ method: "POST", url, headers, payload });
+      assert.equal((await app.inject({ url })).statusCode, 401);
+      assert.equal((await generate({ ...input, days: 8 })).statusCode, 400);
+      assert.equal(
+        (await generate({ ...input, mealTypes: ["LUNCH", "LUNCH"] }))
+          .statusCode,
+        400,
+      );
+      const created = await generate(input);
+      assert.equal(created.statusCode, 200, created.body);
+      const plan = created.json().data;
+      assert.equal(plan.servings, 3);
+      assert.equal(plan.entries.length, 4);
+      assert.equal(plan.energyGoal, 2000);
+      assert.ok(
+        plan.recipes.every((recipe: { dietTags: string[] }) =>
+          recipe.dietTags.includes("vegan"),
+        ),
+      );
+      const reloaded = await new PrismaBusinessApiService(prisma).readMealPlan(
+        owner,
+      );
+      assert.deepEqual(reloaded?.entries, plan.entries);
+      assert.equal(
+        (await app.inject({ url, headers: user(other) })).json().data,
+        null,
+      );
+      await service.updateNutritionSettings(owner, {
+        preferences: { ...preferences, foodExclusions: ["salt"] },
+      });
+      assert.equal(
+        (await generate({ ...input, days: 7, mealTypes: ["BREAKFAST"] }))
+          .statusCode,
+        503,
+      );
+      assert.equal(
+        await prisma.mealPlan.count({ where: { userId: owner } }),
+        1,
+      );
+      const updated = await service.readMealPlan(owner);
+      assert.equal(updated?.days, 2);
+      assert.equal(updated?.entries[0]?.recipeId, null);
     } finally {
       await app.close();
       await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });

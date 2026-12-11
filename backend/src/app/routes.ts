@@ -10,6 +10,7 @@ import {
 } from "../common/middleware/request-validation.js";
 import type { SystemController } from "../modules/system/system.controller.js";
 import type { ApiController } from "../modules/api/api.controller.js";
+import { mealPlanSchema } from "../modules/nutrition/meal-planning.js";
 import type { StorageController } from "../modules/storage/storage.controller.js";
 import { storageObjectParamsSchema } from "../modules/storage/storage.schemas.js";
 import { AuthController } from "../modules/auth/auth.controller.js";
@@ -348,6 +349,16 @@ export async function registerRoutes(
     `${API_PREFIX}/recipes/recommendations`,
     { ...privateRoute, ...validate("query", paginationSchema) },
     handler(apiController.recommendRecipes),
+  );
+  app.get(
+    `${API_PREFIX}/meal-plan`,
+    privateRoute,
+    handler(apiController.readMealPlan),
+  );
+  app.post(
+    `${API_PREFIX}/meal-plan`,
+    { ...privateRoute, ...validate("body", mealPlanSchema) },
+    handler(apiController.generateMealPlan),
   );
   app.post(
     `${API_PREFIX}/water`,

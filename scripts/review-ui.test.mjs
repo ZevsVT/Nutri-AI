@@ -4,6 +4,32 @@ import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("meal plans load and save for the authenticated session", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  const originalFetch = globalThis.fetch;
+  try {
+    const { getMealPlan, saveMealPlan } = await vite.ssrLoadModule("/src/services/mealPlanService.ts");
+    const input = { startDate: "2026-12-13", days: 3, servings: 2, mealTypes: ["BREAKFAST", "DINNER"] };
+    const saved = { ...input, entries: [], recipes: [], energyGoal: 2000 };
+    const { signal } = new AbortController();
+    globalThis.fetch = async (url, init) => {
+      assert.ok(url.endsWith("/meal-plan"));
+      assert.equal(init.credentials, "include");
+      assert.equal(init.signal, signal);
+      if (init.method === "POST") {
+        assert.deepEqual(JSON.parse(init.body), input);
+        return Response.json({ success: true, data: saved });
+      }
+      return Response.json({ success: true, data: null });
+    };
+    assert.equal(await getMealPlan(signal), null);
+    assert.deepEqual(await saveMealPlan(input, signal), saved);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await vite.close();
+  }
+});
+
 test("recipe detail uses catalog ingredients and leaves unknown nutrition visible", async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
   try {

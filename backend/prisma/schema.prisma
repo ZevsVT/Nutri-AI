@@ -140,6 +140,7 @@ model User {
   updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
 
   preference      UserPreference?
+  mealPlan        MealPlan?
   consents        UserConsent[]
   meals           Meal[]
   aiAnalyses      AIAnalysis[]
@@ -669,6 +670,13 @@ model AICorrection {
 
   @@index([analysisId])
   @@index([userId, createdAt])
+}
+
+model MealPlan {
+  userId    String   @id @db.Uuid
+  snapshot  Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Recipe {

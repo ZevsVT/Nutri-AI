@@ -53,6 +53,7 @@ request ID and server logs for diagnosis.
 | `POST /ai/chat` | Required | Grounded assistant response from server context |
 | `GET /recipes` | Public | Published recipe browsing |
 | `GET /recipes/recommendations` | Required | Published Vietnamese recipes ranked for the account |
+| `GET/POST /meal-plan` | Required | Read or replace the account’s saved meal plan |
 | `POST/GET /water` | Required | Create and list water logs |
 | `GET /habits/daily?date=&timeZone=` | Required | Daily hydration total and logged plant foods |
 | `POST /habits/plants` | Required | Log one plant food for a calendar day |
@@ -178,6 +179,14 @@ ingredient names and curated aliases. Preferred ingredient matches rank
 first. These matches use listed ingredients, so packaging and substitutions
 still need to be checked for allergens. Recipes without reviewed nutrition
 return `nutrition: null`.
+
+Generate a plan with `startDate`, `days` (1–7), `servings` (1–8), and
+`mealTypes` chosen from `BREAKFAST`, `LUNCH`, and `DINNER`. The planner cycles
+through eligible Vietnamese recipes by meal type and leaves unsupported
+slots empty. If the entire selection has no matches, the existing plan
+stays saved. Reading the plan rechecks its recipe choices against the
+account's current exclusions and published catalog. The energy goal is a
+reference from account settings.
 
 Weekly insights accept the last date of a seven-day period as
 `ending=YYYY-MM-DD` and the same optional `timeZone`. The response includes
