@@ -153,6 +153,15 @@ the confirmed meals, their count, and totals for the requested period.
 clock change alters the length of the local day. Days with no meals have
 zero totals.
 
+The nutrition assistant accepts a `message` and up to six recent
+`history` turns. It selects confirmed meal snapshot totals for today in the
+account's reporting time zone and compares them with saved goals. Responses
+include a `message`, `mode` (`ai` or `summary`), and the underlying `evidence`.
+With `AI_PROVIDER=openai`, `AI_CHAT_MODEL` selects the text model. Requests send
+the conversation and aggregate evidence with response storage disabled. Meal
+names, notes, photos, and account identifiers are excluded from the evidence.
+An unavailable provider returns the verified diary summary.
+
 Weekly insights accept the last date of a seven-day period as
 `ending=YYYY-MM-DD` and the same optional `timeZone`. The response includes
 the period, totals, meal count, and seven chronological `days` with their

@@ -18,21 +18,10 @@ import { AssistantView } from "../assistant/AssistantView";
 import { RecipesView } from "../recipes/RecipesView";
 import { ProfileView } from "../profile/ProfileView";
 import { useNutritionSettings } from "../profile/useNutritionSettings";
-import { initialMeals } from "../../data";
-import { DEFAULT_GOALS } from "../../services/nutritionEngine";
-import type { ChatMessage, UserProfile, View } from "../../types";
+import type { View } from "../../types";
 import type { SavedMeal } from "../../services/mealService";
 import { getDailyHabits } from "../../services/habitService";
 import { localDay } from "../../services/nutritionService";
-
-const initialChatMessages: ChatMessage[] = [
-  {
-    id: "welcome-1",
-    role: "assistant",
-    content: "Hi Thanh! I’m your NutriAI nutrition copilot. I have context on your breakfast (Eggs & Sourdough), lunch (Phở Bò), and afternoon Greek yogurt. What would you like to explore or optimize for dinner?",
-    meta: "Grounded in today’s diary (3 meals logged)",
-  },
-];
 
 export function AppShell() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
@@ -54,7 +43,6 @@ export function AppShell() {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
   const [isBarcodeOpen, setIsBarcodeOpen] = useState(false);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(initialChatMessages);
 
   const activeTitle = useMemo(() => {
     if (activeView === "food-reviews") return "Food data reviews";
@@ -81,17 +69,7 @@ export function AppShell() {
   const settings = useNutritionSettings(authUser?.id, handleExpired);
   const activeSettings = settings.current?.data;
   const timeZone = activeSettings?.preferences.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const userProfile: UserProfile = {
-    name: authUser?.name ?? authUser?.email ?? "Guest",
-    email: authUser?.email ?? "",
-    avatarText: (authUser?.name ?? authUser?.email ?? "G").slice(0, 1).toUpperCase(),
-    accountType: authUser ? "Account" : "Guest",
-    memberSince: "",
-    dietaryPreference: activeSettings?.preferences.dietaryPreference ?? "None set",
-    allergies: activeSettings?.preferences.foodExclusions ?? [],
-    nutritionInterests: activeSettings?.preferences.foodPreferences ?? [],
-    goals: activeSettings?.goals ?? DEFAULT_GOALS,
-  };
+  const accountName = authUser?.name ?? authUser?.email ?? "Guest";
   const needsSettings = ["dashboard", "diary", "insights", "profile"].includes(activeView);
   const refreshMeals = () => setMealRevision((value) => value + 1);
   const handleSavedMeal = (meal: SavedMeal) => {
@@ -106,32 +84,6 @@ export function AppShell() {
   const openBarcode = () => {
     if (authUser) setIsBarcodeOpen(true);
     else setIsAccountOpen(true);
-  };
-
-  const handleSendMessage = (content: string) => {
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      role: "user",
-      content,
-    };
-
-    let aiReply = "Based on today’s 3 logged meals (Eggs, Phở bò, and Greek yogurt), your protein distribution is well-spaced throughout the day. For dinner, a grilled salmon or tofu plate with steamed gai lan (Chinese broccoli) will fulfill your fiber and healthy fat goals without excess sodium.";
-    if (content.toLowerCase().includes("fiber")) {
-      aiReply = "You currently have 16g of dietary fiber logged today (target: 28g). Adding half an avocado, chia seeds, or a side of edamame with your dinner will easily bridge the remaining 12g gap.";
-    } else if (content.toLowerCase().includes("plant")) {
-      aiReply = "You have logged 4 plant foods today (banana, herbs, bean sprouts, blueberries). Simple ways to increase variety: sprinkle pumpkin seeds on snacks, add cilantro/mint to soups, or toss spinach into eggs.";
-    } else if (content.toLowerCase().includes("phở") || content.toLowerCase().includes("glycemic")) {
-      aiReply = "Your Phở Bò meal contains 52g carbs from fresh flat rice noodles paired with 28g protein from beef. The presence of lean beef and bean sprouts naturally buffers glycemic response, slowing carbohydrate absorption.";
-    }
-
-    const assistantMsg: ChatMessage = {
-      id: `assistant-${Date.now()}`,
-      role: "assistant",
-      content: aiReply,
-      meta: "Grounded in USDA & Vietnamese food tables",
-    };
-
-    setChatMessages((prev) => [...prev, userMsg, assistantMsg]);
   };
 
   const handleExportData = async () => {
@@ -163,7 +115,7 @@ export function AppShell() {
       <Sidebar
         activeView={activeView}
         onNavigate={handleNavigate}
-        userName={userProfile.name}
+        userName={accountName}
       />
 
       <div className="app-main">
@@ -171,7 +123,7 @@ export function AppShell() {
           title={activeTitle}
           onOpenSearch={() => setIsCommandPaletteOpen(true)}
           onNavigate={handleNavigate}
-          avatarText={userProfile.avatarText}
+          avatarText={accountName.slice(0, 1).toUpperCase()}
         />
 
         <main className="page-content-wrapper">
@@ -249,14 +201,16 @@ export function AppShell() {
             </section>
           )}
 
-          {activeView === "assistant" && (
-            <AssistantView
-              messages={chatMessages}
-              onSendMessage={handleSendMessage}
-              onLogSuggestedMeal={openQuickLog}
-              meals={initialMeals}
-              userProfile={userProfile}
-            />
+          {activeView === "assistant" && authUser && (
+            <AssistantView key={authUser.id} onExpired={handleExpired} />
+          )}
+          {activeView === "assistant" && !authUser && (
+            <section className="card">
+              <h2>Ask NutriAI</h2>
+              {checkingSession ? <p role="status">Checking your session…</p> : (
+                <p>Sign in to ask about your confirmed meals and nutrition goals.</p>
+              )}
+            </section>
           )}
 
           {activeView === "recipes" && (

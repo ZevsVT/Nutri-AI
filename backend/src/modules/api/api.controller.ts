@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { successResponse } from "../../common/errors/error-handler.js";
 import type { BusinessApiService } from "./api.service.js";
 import type {
+  ChatBody,
   CreateAnalysisBody,
   CreateMealBody,
   ConfirmAnalysisBody,
@@ -176,10 +177,14 @@ export class ApiController {
         await this.service.weeklyNutrition(request.user!.id, request.query),
       ),
     );
-  chat = async (request: Request<{ message: string }>, reply: FastifyReply) =>
+  chat = async (request: Request<ChatBody>, reply: FastifyReply) =>
     reply.send(
       successResponse(
-        await this.service.chat(request.user!.id, request.body.message),
+        await this.service.chat(
+          request.user!.id,
+          request.body.message,
+          request.body.history,
+        ),
       ),
     );
   listRecipes = async (
