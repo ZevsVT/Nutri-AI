@@ -4,6 +4,28 @@ import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("nutrition chat sends bounded history and uses authenticated server evidence", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  const originalFetch = globalThis.fetch;
+  try {
+    const { askNutritionAssistant } = await vite.ssrLoadModule("/src/services/assistantService.ts");
+    const history = Array.from({ length: 8 }, (_, index) => ({ role: "user", content: `Question ${index}` }));
+    const { signal } = new AbortController();
+    const reply = { message: "Diary summary", mode: "summary", evidence: { mealCount: 1 } };
+    globalThis.fetch = async (url, init) => {
+      assert.ok(url.endsWith("/ai/chat"));
+      assert.equal(init.credentials, "include");
+      assert.equal(init.signal, signal);
+      assert.deepEqual(JSON.parse(init.body), { message: "What did I log?", history: history.slice(-6) });
+      return Response.json({ success: true, data: reply });
+    };
+    assert.deepEqual(await askNutritionAssistant("What did I log?", history, signal), reply);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await vite.close();
+  }
+});
+
 test("nutrition settings save through the session API and select report dates", async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
   const originalFetch = globalThis.fetch;

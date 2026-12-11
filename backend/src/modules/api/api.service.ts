@@ -23,6 +23,11 @@ import {
 } from "../nutrition/nutrition-record.js";
 import type { StorageService } from "../storage/storage.service.js";
 import type { MealVisionProvider } from "../../integrations/ai/openai-vision.js";
+import type {
+  NutritionChatProvider,
+  NutritionChatTurn,
+} from "../../integrations/ai/openai-nutrition-chat.js";
+import { answerNutritionQuestion } from "../nutrition/nutrition-chat.js";
 import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
@@ -192,7 +197,8 @@ export interface BusinessApiService {
   chat(
     userId: string,
     message: string,
-  ): Promise<{ message: string; context: string[] }>;
+    history?: NutritionChatTurn[],
+  ): ReturnType<typeof answerNutritionQuestion>;
   listRecipes(input: {
     tags?: string[];
     cuisine?: string;
@@ -427,6 +433,7 @@ export class InMemoryBusinessApiService implements BusinessApiService {
       memoryCatalogProducts(),
     ),
     private readonly storageService?: StorageService,
+    private readonly chatProvider?: NutritionChatProvider,
   ) {}
   private readonly foods: MemoryFood[] = [
     {
@@ -704,12 +711,14 @@ export class InMemoryBusinessApiService implements BusinessApiService {
       to,
     );
   }
-  async chat(userId: string, message: string) {
-    const summary = await this.dailyNutrition(userId, new Date());
-    return {
-      message: `Based on your confirmed meals, ${message.trim()} — today’s recorded calories are ${summary.totals.calories}.`,
-      context: ["confirmed_meals", "daily_nutrition"],
-    };
+  chat(userId: string, message: string, history: NutritionChatTurn[] = []) {
+    return answerNutritionQuestion(
+      this,
+      this.chatProvider,
+      userId,
+      message,
+      history,
+    );
   }
   async listRecipes(input: {
     tags?: string[];
@@ -893,6 +902,7 @@ export class PrismaBusinessApiService implements BusinessApiService {
     ),
     private readonly storageService?: StorageService,
     private readonly vision?: Pick<MealVisionProvider, "provider" | "model">,
+    private readonly chatProvider?: NutritionChatProvider,
   ) {}
 
   async searchFoods({
@@ -1497,12 +1507,14 @@ export class PrismaBusinessApiService implements BusinessApiService {
       this.aggregateNutrition(userId, from, to),
     );
   }
-  async chat(userId: string, message: string) {
-    const summary = await this.dailyNutrition(userId, new Date());
-    return {
-      message: `Based on your confirmed meals, ${message.trim()} — today’s recorded calories are ${summary.totals.calories}.`,
-      context: ["confirmed_meals", "daily_nutrition"],
-    };
+  chat(userId: string, message: string, history: NutritionChatTurn[] = []) {
+    return answerNutritionQuestion(
+      this,
+      this.chatProvider,
+      userId,
+      message,
+      history,
+    );
   }
   async listRecipes(input: {
     tags?: string[];

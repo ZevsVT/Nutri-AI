@@ -1,5 +1,18 @@
 const dayMs = 86_400_000;
 
+export function calendarDate(instant: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(instant);
+  const fields = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+  return `${fields.year}-${fields.month}-${fields.day}`;
+}
+
 export function calendarWeek(ending: Date, timeZone: string) {
   return Array.from({ length: 7 }, (_, index) => {
     const day = new Date(ending.getTime() - (6 - index) * dayMs);

@@ -6,6 +6,7 @@ import { installSignalHandlers } from "./app/shutdown.js";
 import { loadConfig } from "./config/env.js";
 import { createPrismaDatabase } from "./integrations/database/prisma-database.js";
 import { OpenAiMealVision } from "./integrations/ai/openai-vision.js";
+import { OpenAiNutritionChat } from "./integrations/ai/openai-nutrition-chat.js";
 import { ImageAnalysisWorker } from "./modules/meals/image-analysis.worker.js";
 import { PrismaAuthRepository } from "./modules/auth/auth.repository.js";
 import { PrismaBarcodeProvider } from "./modules/foods/barcode.service.js";
@@ -61,6 +62,13 @@ try {
           new PrismaBarcodeProvider(database.client),
           storageService,
           vision,
+          config.aiProvider === "openai" && config.aiApiKey
+            ? new OpenAiNutritionChat(
+                config.aiChatModel,
+                config.aiApiKey,
+                config.externalRequestTimeoutMs,
+              )
+            : undefined,
         )
       : undefined,
     storageService,

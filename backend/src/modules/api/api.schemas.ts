@@ -126,8 +126,22 @@ export const weeklyNutritionSchema = z.union([
 ]);
 export type WeeklyNutritionQuery = z.infer<typeof weeklyNutritionSchema>;
 export const chatSchema = z
-  .object({ message: z.string().trim().min(1).max(4_000) })
+  .object({
+    message: z.string().trim().min(1).max(4_000),
+    history: z
+      .array(
+        z
+          .object({
+            role: z.enum(["user", "assistant"]),
+            content: z.string().trim().min(1).max(4_000),
+          })
+          .strict(),
+      )
+      .max(6)
+      .default([]),
+  })
   .strict();
+export type ChatBody = z.infer<typeof chatSchema>;
 export const recipesSchema = paginationSchema
   .extend({
     tags: z.preprocess(
