@@ -10,6 +10,7 @@ import {
   PrismaBusinessApiService,
 } from "../src/modules/api/api.service.js";
 import { OpenAiNutritionChat } from "../src/integrations/ai/openai-nutrition-chat.js";
+import { weeklyGoalComparisons } from "../src/modules/nutrition/goal-comparisons.js";
 
 function config(): AppConfig {
   return loadConfig({
@@ -559,6 +560,56 @@ test("nutrition chat loads the signed-in diary and keeps provider failures groun
   }
 });
 
+test("goal comparisons use known logged days and distinguish true zeros", () => {
+  const totals = {
+    calories: 0,
+    protein: 0,
+    carbohydrates: 0,
+    fat: 0,
+    fiber: 0,
+  };
+  const targets = {
+    calories: 2000,
+    protein: 80,
+    carbohydrates: 200,
+    fat: 60,
+    fiber: 25,
+  };
+  const result = weeklyGoalComparisons(
+    [
+      { mealCount: 0, totals },
+      { mealCount: 1, totals: { ...totals, calories: 1200, protein: null } },
+      { mealCount: 2, totals: { ...totals, calories: 2400, protein: 85 } },
+    ],
+    targets,
+  );
+  assert.equal(result.loggedDays, 2);
+  assert.deepEqual(
+    result.comparisons.find((item) => item.nutrient === "calories"),
+    {
+      nutrient: "calories",
+      goal: 2000,
+      average: 1800,
+      daysWithData: 2,
+      daysAtOrAboveGoal: 1,
+    },
+  );
+  assert.deepEqual(
+    result.comparisons.find((item) => item.nutrient === "protein"),
+    {
+      nutrient: "protein",
+      goal: 80,
+      average: 85,
+      daysWithData: 1,
+      daysAtOrAboveGoal: 1,
+    },
+  );
+  assert.equal(
+    result.comparisons.find((item) => item.nutrient === "fiber")?.average,
+    0,
+  );
+});
+
 test("weekly nutrition breaks confirmed meals into seven local calendar days", async () => {
   const app = await buildApp({ config: config() });
   try {
@@ -571,8 +622,16 @@ test("weekly nutrition breaks confirmed meals into seven local calendar days", a
       headers: user("user-a"),
     });
     assert.equal(response.statusCode, 200, response.body);
-    const { days, mealCount, period } = response.json().data;
+    const { days, mealCount, period, personalInsights } = response.json().data;
     assert.equal(mealCount, 2);
+    assert.equal(personalInsights.loggedDays, 2);
+    assert.deepEqual(personalInsights.comparisons[0], {
+      nutrient: "calories",
+      goal: 2000,
+      average: 0,
+      daysWithData: 2,
+      daysAtOrAboveGoal: 0,
+    });
     assert.equal(days.length, 7);
     assert.deepEqual(period, {
       from: "2026-08-18T17:00:00.000Z",

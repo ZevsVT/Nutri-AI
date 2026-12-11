@@ -4,6 +4,7 @@ import { getWeeklyNutrition, localDay, type WeeklyNutrition } from "../../servic
 import { Button } from "../common/Button";
 import { NutritionSummary } from "../common/NutritionSummary";
 import { NutrientRhythmChart } from "./NutrientRhythmChart";
+import { WeeklyGoalPanel } from "./WeeklyGoalPanel";
 
 export function InsightsView({ revision, timeZone, onOpenDiary, onExpired }: {
   revision: number;
@@ -62,6 +63,7 @@ export function InsightsView({ revision, timeZone, onOpenDiary, onExpired }: {
                 <p>{current.week.days.filter((day) => day.mealCount > 0).length} of 7 days logged · {current.week.mealCount} confirmed meals</p>
                 <NutritionSummary totals={current.week.totals} />
               </section>
+              <WeeklyGoalPanel insights={current.week.personalInsights} />
               <NutrientRhythmChart days={current.week.days} />
             </>
       )}

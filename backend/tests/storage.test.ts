@@ -306,6 +306,11 @@ test(
       assert.equal(weekly.json().data.days[5].mealCount, 0);
       assert.equal(weekly.json().data.days[6].totals.calories, 125);
       assert.equal(weekly.json().data.days[6].totals.protein, null);
+      const { loggedDays, comparisons } = weekly.json().data.personalInsights;
+      assert.equal(loggedDays, 1);
+      assert.equal(comparisons[0].average, 125);
+      assert.equal(comparisons[1].average, null);
+      assert.equal(comparisons[1].daysWithData, 0);
       assert.equal(
         (
           await app.inject({

@@ -17,6 +17,16 @@ export interface WeeklyNutrition {
   days: NutritionDay[];
   totals: SavedNutrition;
   mealCount: number;
+  personalInsights: {
+    loggedDays: number;
+    comparisons: Array<{
+      nutrient: keyof SavedNutrition;
+      goal: number;
+      average: number | null;
+      daysWithData: number;
+      daysAtOrAboveGoal: number;
+    }>;
+  };
 }
 
 export function nutritionValue(value: number | null, unit: string) {
