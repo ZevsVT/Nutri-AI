@@ -588,9 +588,8 @@
   padding: 18px 20px;
   border: 1px solid rgba(255, 255, 255, .9);
   border-radius: var(--radius-xl);
-  background: rgba(255, 255, 255, .88);
+  background: var(--bg-surface);
   box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(12px);
 }
 
 .daily-summary-panel__header,
@@ -609,7 +608,7 @@
 .daily-summary-panel__status { gap: 5px; padding: 5px 8px; border-radius: var(--radius-pill); background: var(--brand-primary-subtle); color: var(--brand-primary); font-size: .62rem; font-weight: 700; white-space: nowrap; }
 .daily-summary-panel__status i { width: 5px; height: 5px; border-radius: 50%; background: var(--brand-accent); box-shadow: 0 0 0 3px rgba(56,161,105,.14); }
 
-.calorie-summary { padding: 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: linear-gradient(135deg, #fbfdf9, #f1f8f1); }
+.calorie-summary { padding: 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface-subtle); }
 .calorie-summary__value { gap: 7px; }
 .calorie-summary__value strong { color: var(--brand-primary); font-size: 1.75rem; line-height: 1; letter-spacing: -.06em; }
 .calorie-summary__value span { color: var(--text-secondary); font-size: .75rem; font-weight: 700; }
