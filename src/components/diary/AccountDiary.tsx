@@ -4,12 +4,14 @@ import { listMeals, mealTypes, readMeal, type SavedMeal } from "../../services/m
 import { Button } from "../common/Button";
 import { SavedMealDetail } from "./SavedMealDetail";
 
-export function AccountDiary({ revision, selectedId, onSelect, onWrite, onNew, onExpired }: {
+export function AccountDiary({ revision, timeZone, selectedId, onSelect, onWrite, onNew, onOpenBarcode, onExpired }: {
   revision: number;
+  timeZone: string;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onWrite: () => void;
   onNew: () => void;
+  onOpenBarcode: () => void;
   onExpired: () => void;
 }) {
   const [page, setPage] = useState(1);
@@ -28,7 +30,7 @@ export function AccountDiary({ revision, selectedId, onSelect, onWrite, onNew, o
     const controller = new AbortController();
     setBusy(true);
     setListError("");
-    void listMeals({ page, day, mealType, status }, controller.signal).then(({ data, meta }) => {
+    void listMeals({ page, day, timeZone, mealType, status }, controller.signal).then(({ data, meta }) => {
       if (controller.signal.aborted) return;
       const last = meta?.totalPages ?? 0;
       if (page > Math.max(1, last)) {
@@ -45,7 +47,7 @@ export function AccountDiary({ revision, selectedId, onSelect, onWrite, onNew, o
       setBusy(false);
     });
     return () => controller.abort();
-  }, [page, day, mealType, status, revision, onExpired]);
+  }, [page, day, timeZone, mealType, status, revision, onExpired]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -73,7 +75,10 @@ export function AccountDiary({ revision, selectedId, onSelect, onWrite, onNew, o
     <div className="view-container">
       <div className="view-header">
         <h2>Food Diary</h2>
-        <Button variant="primary" onClick={onNew}>Log a meal</Button>
+        <div className="dropzone-actions">
+          <Button icon="scan" onClick={onOpenBarcode}>Scan barcode</Button>
+          <Button variant="primary" onClick={onNew}>Log a meal</Button>
+        </div>
       </div>
       <section className="card">
         <div className="dropzone-actions">
@@ -105,7 +110,7 @@ export function AccountDiary({ revision, selectedId, onSelect, onWrite, onNew, o
                   {meals.map((meal) => (
                     <li key={meal.id}>
                       <Button onClick={() => onSelect(meal.id)}>{meal.name}</Button>
-                      {" · "}{mealTypes[meal.mealType]} · {new Date(meal.capturedAt).toLocaleString()}
+                      {" · "}{mealTypes[meal.mealType]} · {new Date(meal.capturedAt).toLocaleString(undefined, { timeZone })}
                       {" · "}{meal.totals.calories === null ? "Energy unknown" : `${meal.totals.calories} kcal`}
                     </li>
                   ))}
@@ -124,7 +129,7 @@ export function AccountDiary({ revision, selectedId, onSelect, onWrite, onNew, o
       )}
       {selectedId && detailBusy && <p role="status">Loading meal details…</p>}
       {selected && selected.id === selectedId && !detailBusy && !detailError && (
-        <SavedMealDetail key={`${selected.id}-${revision}`} meal={selected} onClose={() => onSelect(null)}
+        <SavedMealDetail key={`${selected.id}-${revision}`} meal={selected} timeZone={timeZone} onClose={() => onSelect(null)}
           onUpdated={onWrite} onDeleted={() => { onSelect(null); onWrite(); }} onExpired={onExpired} />
       )}
     </div>

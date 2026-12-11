@@ -5,10 +5,16 @@ import type {
   CreateAnalysisBody,
   CreateMealBody,
   ConfirmAnalysisBody,
+  DeleteMealQuery,
   FoodSearchQuery,
   ListMealsQuery,
+  NutritionSettingsUpdate,
+  PlantFoodBody,
   UpdateMealBody,
+  WeeklyNutritionQuery,
+  WaterBody,
 } from "./api.schemas.js";
+import { calendarDayRange } from "../nutrition/calendar-day.js";
 
 type Params = { id: string };
 type Request<T = unknown, Q = unknown, P = unknown> = FastifyRequest<{
@@ -70,9 +76,12 @@ export class ApiController {
     request: Request<unknown, ListMealsQuery>,
     reply: FastifyReply,
   ) => {
-    const query = request.query as Parameters<
-      BusinessApiService["listMeals"]
-    >[1];
+    const { date, timeZone, ...query } = request.query;
+    if (date) {
+      const { from, to } = calendarDayRange(date, timeZone ?? "UTC");
+      query.from = from;
+      query.to = new Date(to.getTime() - 1);
+    }
     const result = await this.service.listMeals(request.user!.id, query);
     return reply.send({
       ...successResponse(result.data),
@@ -102,10 +111,14 @@ export class ApiController {
       ),
     );
   deleteMeal = async (
-    request: Request<unknown, unknown, Params>,
+    request: Request<unknown, DeleteMealQuery, Params>,
     reply: FastifyReply,
   ) => {
-    await this.service.deleteMeal(request.user!.id, request.params.id);
+    await this.service.deleteMeal(
+      request.user!.id,
+      request.params.id,
+      request.query.draftOnly === "true",
+    );
     return reply.code(204).send();
   };
   createAnalysis = async (
@@ -142,25 +155,25 @@ export class ApiController {
       ),
     );
   dailyNutrition = async (
-    request: Request<unknown, { date: Date }>,
+    request: Request<unknown, { date: Date; timeZone?: string }>,
     reply: FastifyReply,
   ) =>
     reply.send(
       successResponse(
-        await this.service.dailyNutrition(request.user!.id, request.query.date),
+        await this.service.dailyNutrition(
+          request.user!.id,
+          request.query.date,
+          request.query.timeZone,
+        ),
       ),
     );
   weeklyNutrition = async (
-    request: Request<unknown, { from: Date; to: Date }>,
+    request: Request<unknown, WeeklyNutritionQuery>,
     reply: FastifyReply,
   ) =>
     reply.send(
       successResponse(
-        await this.service.weeklyNutrition(
-          request.user!.id,
-          request.query.from,
-          request.query.to,
-        ),
+        await this.service.weeklyNutrition(request.user!.id, request.query),
       ),
     );
   chat = async (request: Request<{ message: string }>, reply: FastifyReply) =>
@@ -182,10 +195,7 @@ export class ApiController {
       meta: pageMeta(request.query.page, request.query.pageSize, result.total),
     });
   };
-  createWater = async (
-    request: Request<{ amountMl: number; loggedAt: Date }>,
-    reply: FastifyReply,
-  ) =>
+  createWater = async (request: Request<WaterBody>, reply: FastifyReply) =>
     reply
       .code(201)
       .send(
@@ -209,6 +219,41 @@ export class ApiController {
       meta: pageMeta(request.query.page, request.query.pageSize, result.total),
     });
   };
+  dailyHabits = async (
+    request: Request<unknown, { date: Date; timeZone?: string }>,
+    reply: FastifyReply,
+  ) =>
+    reply.send(
+      successResponse(
+        await this.service.dailyHabits(
+          request.user!.id,
+          request.query.date,
+          request.query.timeZone,
+        ),
+      ),
+    );
+  logPlantFood = async (request: Request<PlantFoodBody>, reply: FastifyReply) =>
+    reply.send(
+      successResponse(
+        await this.service.logPlantFood(request.user!.id, request.body),
+      ),
+    );
+  nutritionSettings = async (request: Request, reply: FastifyReply) =>
+    reply.send(
+      successResponse(await this.service.nutritionSettings(request.user!.id)),
+    );
+  updateNutritionSettings = async (
+    request: Request<NutritionSettingsUpdate>,
+    reply: FastifyReply,
+  ) =>
+    reply.send(
+      successResponse(
+        await this.service.updateNutritionSettings(
+          request.user!.id,
+          request.body,
+        ),
+      ),
+    );
   listInsights = async (
     request: Request<unknown, { page: number; pageSize: number }>,
     reply: FastifyReply,

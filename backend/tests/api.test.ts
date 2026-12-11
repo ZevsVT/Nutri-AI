@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { PrismaClient } from "@prisma/client";
 import { buildApp } from "../src/app/app.js";
 import { loadConfig, type AppConfig } from "../src/config/env.js";
+import { PrismaBusinessApiService } from "../src/modules/api/api.service.js";
 
 function config(): AppConfig {
   return loadConfig({
@@ -30,14 +33,18 @@ function imageUpload(): { payload: Buffer; contentType: string } {
   };
 }
 
-async function createMeal(app: FastifyInstance, userId: string) {
+async function createMeal(
+  app: FastifyInstance,
+  userId: string,
+  capturedAt = "2026-08-25T05:00:00.000Z",
+) {
   const response = await app.inject({
     method: "POST",
     url: "/api/v1/meals",
     headers: user(userId),
     payload: {
       mealType: "LUNCH",
-      capturedAt: "2026-08-25T05:00:00.000Z",
+      capturedAt,
       items: [
         {
           foodId: "food-demo",
@@ -51,6 +58,124 @@ async function createMeal(app: FastifyInstance, userId: string) {
   assert.equal(response.statusCode, 201);
   return response.json().data.id as string;
 }
+
+const settingsUrl = "/api/v1/profile/nutrition";
+
+async function verifyNutritionSettings(
+  app: FastifyInstance,
+  owner: string,
+  other: string,
+) {
+  const headers = user(owner);
+  const read = (id: string) =>
+    app.inject({ url: settingsUrl, headers: user(id) });
+  const patch = (payload: object) =>
+    app.inject({ method: "PATCH", url: settingsUrl, headers, payload });
+  const initial = (await read(owner)).json().data;
+  assert.equal(initial.goals.calories, 2000);
+  assert.equal((await app.inject({ url: settingsUrl })).statusCode, 401);
+  assert.equal(
+    (await patch({ goals: { ...initial.goals, calories: 0 } })).statusCode,
+    400,
+  );
+  assert.equal(
+    (
+      await patch({
+        preferences: { ...initial.preferences, timeZone: "Invalid/Zone" },
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal((await patch({ userId: other })).statusCode, 400);
+
+  const goals = { ...initial.goals, calories: 2200, waterMl: 2700 };
+  const savedGoals = await patch({ goals });
+  assert.equal(savedGoals.statusCode, 200, savedGoals.body);
+  assert.deepEqual(savedGoals.json().data, {
+    goals,
+    preferences: initial.preferences,
+  });
+  const preferences = {
+    timeZone: "Asia/Ho_Chi_Minh",
+    dietaryPreference: "Vegetarian",
+    foodPreferences: ["Tofu"],
+    foodExclusions: ["Peanuts"],
+  };
+  assert.equal((await patch({ preferences })).statusCode, 200);
+  assert.deepEqual((await read(owner)).json().data, { goals, preferences });
+  assert.equal((await read(other)).json().data.goals.calories, 2000);
+  assert.deepEqual(
+    (await read(other)).json().data.preferences.foodExclusions,
+    [],
+  );
+}
+
+test("nutrition goals and preferences are validated and isolated by session", async () => {
+  const app = await buildApp({ config: config() });
+  try {
+    await verifyNutritionSettings(app, "settings-owner", "settings-other");
+    const mealId = await createMeal(
+      app,
+      "settings-owner",
+      "2026-08-24T17:00:00Z",
+    );
+    const local = await app.inject({
+      url: "/api/v1/meals?date=2026-08-25&timeZone=Asia%2FHo_Chi_Minh",
+      headers: user("settings-owner"),
+    });
+    assert.equal(local.statusCode, 200, local.body);
+    assert.deepEqual(
+      local.json().data.map((meal: { id: string }) => meal.id),
+      [mealId],
+    );
+  } finally {
+    await app.close();
+  }
+});
+
+test(
+  "PostgreSQL stores new goals without replacing existing preferences",
+  {
+    skip: !process.env.DATABASE_URL && "DATABASE_URL is not configured",
+  },
+  async () => {
+    const prisma = new PrismaClient();
+    const owner = randomUUID();
+    const other = randomUUID();
+    const app = await buildApp({
+      config: config(),
+      businessApiService: new PrismaBusinessApiService(prisma),
+    });
+    try {
+      await prisma.user.createMany({
+        data: [owner, other].map((id) => ({ id, email: `${id}@test.local` })),
+      });
+      await prisma.userPreference.create({
+        data: {
+          userId: owner,
+          timezone: "UTC",
+          dietaryPreference: "Balanced",
+          language: "en",
+          activityContext: "active",
+        },
+      });
+      await verifyNutritionSettings(app, owner, other);
+      const stored = await prisma.userPreference.findUniqueOrThrow({
+        where: { userId: owner },
+      });
+      assert.equal(stored.calories, 2200);
+      assert.equal(stored.waterMl, 2700);
+      assert.equal(stored.dietaryPreference, "Vegetarian");
+      assert.deepEqual(stored.foodExclusions, ["Peanuts"]);
+      assert.equal(stored.language, "en");
+      assert.equal(stored.activityContext, "active");
+    } finally {
+      await app.close();
+      await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });
+      await prisma.$disconnect();
+    }
+  },
+);
 
 test("business endpoints enforce authentication and standard validation", async () => {
   const app = await buildApp({ config: config() });
@@ -114,10 +239,17 @@ test("meal CRUD is user-scoped and list responses are paginated", async () => {
       method: "PATCH",
       url: `/api/v1/meals/${mealId}`,
       headers: user("user-a"),
-      payload: { name: "Lunch" },
+      payload: {
+        name: "Breakfast",
+        mealType: "BREAKFAST",
+        capturedAt: "2026-08-24T05:00:00.000Z",
+      },
     });
     assert.equal(update.statusCode, 200);
-    assert.equal(update.json().data.name, "Lunch");
+    assert.equal(update.json().data.name, "Breakfast");
+    assert.equal(update.json().data.mealType, "BREAKFAST");
+    assert.equal(update.json().data.capturedAt, "2026-08-24T05:00:00.000Z");
+    assert.equal(update.json().data.items[0].displayName, "Demo meal");
     const deleted = await app.inject({
       method: "DELETE",
       url: `/api/v1/meals/${mealId}`,
@@ -130,6 +262,67 @@ test("meal CRUD is user-scoped and list responses are paginated", async () => {
       headers: user("user-a"),
     });
     assert.equal(afterDelete.statusCode, 404);
+  } finally {
+    await app.close();
+  }
+});
+
+test("daily nutrition uses the requested day, confirmed meals, and owner", async () => {
+  const app = await buildApp({ config: config() });
+  try {
+    const first = await createMeal(app, "user-a", "2026-08-24T17:00:00Z");
+    const last = await createMeal(app, "user-a", "2026-08-25T16:59:59.999Z");
+    await createMeal(app, "user-a", "2026-08-25T17:00:00Z");
+    await createMeal(app, "user-b", "2026-08-25T02:00:00Z");
+    const deleted = await createMeal(app, "user-a");
+    assert.equal(
+      (
+        await app.inject({
+          method: "DELETE",
+          url: `/api/v1/meals/${deleted}`,
+          headers: user("user-a"),
+        })
+      ).statusCode,
+      204,
+    );
+    const daily = (query: string) =>
+      app.inject({
+        url: `/api/v1/nutrition/daily?${query}`,
+        headers: user("user-a"),
+      });
+    const local = await daily("date=2026-08-25&timeZone=Asia%2FHo_Chi_Minh");
+    assert.equal(local.statusCode, 200, local.body);
+    const { meals, totals, mealCount, period } = local.json().data;
+    assert.equal(mealCount, 2);
+    assert.deepEqual(
+      meals.map((meal: { id: string }) => meal.id),
+      [first, last],
+    );
+    assert.equal(
+      totals.calories,
+      meals[0].totals.calories + meals[1].totals.calories,
+    );
+    assert.deepEqual(period, {
+      from: "2026-08-24T17:00:00.000Z",
+      to: "2026-08-25T17:00:00.000Z",
+    });
+
+    const dst = await daily("date=2026-03-08&timeZone=America%2FNew_York");
+    assert.equal(dst.statusCode, 200, dst.body);
+    assert.deepEqual(dst.json().data, {
+      period: {
+        from: "2026-03-08T05:00:00.000Z",
+        to: "2026-03-09T04:00:00.000Z",
+      },
+      totals: { calories: 0, protein: 0, carbohydrates: 0, fat: 0, fiber: 0 },
+      mealCount: 0,
+      meals: [],
+    });
+    assert.equal((await daily("date=2026-02-30")).statusCode, 400);
+    assert.equal(
+      (await daily("date=2026-08-25&timeZone=Invalid")).statusCode,
+      400,
+    );
   } finally {
     await app.close();
   }
@@ -205,3 +398,150 @@ test("analysis lifecycle, nutrition, water, assistant, and barcode contracts are
     await app.close();
   }
 });
+
+test("weekly nutrition breaks confirmed meals into seven local calendar days", async () => {
+  const app = await buildApp({ config: config() });
+  try {
+    await createMeal(app, "user-a", "2026-08-18T17:00:00Z");
+    await createMeal(app, "user-a", "2026-08-24T17:00:00Z");
+    await createMeal(app, "user-a", "2026-08-25T17:00:00Z");
+    await createMeal(app, "user-b", "2026-08-25T10:00:00Z");
+    const response = await app.inject({
+      url: "/api/v1/nutrition/weekly?ending=2026-08-25&timeZone=Asia%2FHo_Chi_Minh",
+      headers: user("user-a"),
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const { days, mealCount, period } = response.json().data;
+    assert.equal(mealCount, 2);
+    assert.equal(days.length, 7);
+    assert.deepEqual(period, {
+      from: "2026-08-18T17:00:00.000Z",
+      to: "2026-08-25T17:00:00.000Z",
+    });
+    assert.equal(days[0].date, "2026-08-19");
+    assert.equal(days[6].date, "2026-08-25");
+    assert.deepEqual(
+      days.map((day: { mealCount: number }) => day.mealCount),
+      [1, 0, 0, 0, 0, 0, 1],
+    );
+    assert.equal(days[1].totals.calories, 0);
+
+    const legacy = await app.inject({
+      url: "/api/v1/nutrition/weekly?from=2026-08-19&to=2026-08-26",
+      headers: user("user-a"),
+    });
+    assert.equal(legacy.statusCode, 200, legacy.body);
+    assert.equal(legacy.json().data.meals.length, 2);
+  } finally {
+    await app.close();
+  }
+});
+
+const habitsUrl = (day: string) =>
+  `/api/v1/habits/daily?date=${day}&timeZone=Asia%2FHo_Chi_Minh`;
+
+async function verifyHabitLogging(
+  app: FastifyInstance,
+  owner: string,
+  other: string,
+) {
+  const day = "2026-08-25";
+  const headers = user(owner);
+  const clientEntryId = randomUUID();
+  const postWater = (amountMl: number, loggedAt: string, key?: string) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/water",
+      headers,
+      payload: { amountMl, loggedAt, clientEntryId: key },
+    });
+  assert.equal((await app.inject({ url: habitsUrl(day) })).statusCode, 401);
+  const [record, retry] = await Promise.all([
+    postWater(250, "2026-08-24T17:00:00Z", clientEntryId),
+    postWater(250, "2026-08-24T17:00:00Z", clientEntryId),
+  ]);
+  assert.equal(record.statusCode, 201, record.body);
+  assert.equal(retry.statusCode, 201, retry.body);
+  assert.equal(record.json().data.id, retry.json().data.id);
+  assert.equal((await postWater(500, "2026-08-25T16:59:59Z")).statusCode, 201);
+  assert.equal((await postWater(200, "2026-08-25T17:00:00Z")).statusCode, 201);
+  assert.equal((await postWater(-5, "2026-08-25T00:00:00Z")).statusCode, 400);
+  const plant = (name: string, date = day) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/habits/plants",
+      headers,
+      payload: { date, name },
+    });
+  assert.equal((await plant("Rau má")).json().data.added, true);
+  assert.equal((await plant(" RAU  MA ")).json().data.added, false);
+  assert.equal((await plant("Rau má", "2026-08-26")).json().data.added, true);
+  assert.equal((await plant("123")).statusCode, 400);
+  assert.deepEqual(
+    (await app.inject({ url: habitsUrl(day), headers })).json().data,
+    { waterMl: 750, plants: ["Rau má"] },
+  );
+  assert.deepEqual(
+    (await app.inject({ url: habitsUrl("2026-08-26"), headers })).json().data,
+    { waterMl: 200, plants: ["Rau má"] },
+  );
+  assert.deepEqual(
+    (await app.inject({ url: habitsUrl(day), headers: user(other) })).json()
+      .data,
+    { waterMl: 0, plants: [] },
+  );
+}
+
+test("water and plant habits handle retries, time boundaries, and account ownership", async () => {
+  const app = await buildApp({ config: config() });
+  try {
+    await verifyHabitLogging(app, "habit-owner", "habit-other");
+  } finally {
+    await app.close();
+  }
+});
+
+test(
+  "PostgreSQL persists habit logs across API instances",
+  {
+    skip: !process.env.DATABASE_URL && "DATABASE_URL is not configured",
+  },
+  async () => {
+    const prisma = new PrismaClient();
+    const owner = randomUUID();
+    const other = randomUUID();
+    const open = () =>
+      buildApp({
+        config: config(),
+        businessApiService: new PrismaBusinessApiService(prisma),
+      });
+    try {
+      await prisma.user.createMany({
+        data: [owner, other].map((id) => ({ id, email: `${id}@test.local` })),
+      });
+      const first = await open();
+      try {
+        await verifyHabitLogging(first, owner, other);
+      } finally {
+        await first.close();
+      }
+      const second = await open();
+      try {
+        const result = await second.inject({
+          url: habitsUrl("2026-08-25"),
+          headers: user(owner),
+        });
+        assert.equal(result.statusCode, 200, result.body);
+        assert.deepEqual(result.json().data, {
+          waterMl: 750,
+          plants: ["Rau má"],
+        });
+      } finally {
+        await second.close();
+      }
+    } finally {
+      await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });
+      await prisma.$disconnect();
+    }
+  },
+);

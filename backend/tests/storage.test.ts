@@ -216,7 +216,7 @@ test(
           userId: owner,
           imageUrl: stored.reference,
           mealType: "LUNCH",
-          capturedAt: new Date(`${date}T12:00:00Z`),
+          capturedAt: new Date("2026-08-21T17:00:00Z"),
           status: "CONFIRMED",
           confirmedAt: new Date(),
           items: {
@@ -239,12 +239,18 @@ test(
       });
       const mealUrl = `/api/v1/meals/${meal.id}`;
       const imageUrl = `/api/v1/storage/objects/${stored.objectId}`;
-      const totals = (id: string) =>
+      const totals = (id: string, day = date) =>
         app.inject({
-          url: `/api/v1/nutrition/daily?date=${date}`,
+          url: `/api/v1/nutrition/daily?date=${day}&timeZone=Asia%2FHo_Chi_Minh`,
           headers: user(id),
         });
-      assert.equal((await totals(owner)).json().data.totals.calories, 125);
+      assert.deepEqual((await totals(owner)).json().data.totals, {
+        calories: 125,
+        protein: null,
+        carbohydrates: null,
+        fat: null,
+        fiber: null,
+      });
       assert.equal((await totals(other)).json().data.mealCount, 0);
       const listMeals = (id: string) =>
         app.inject({ url: "/api/v1/meals", headers: user(id) });
@@ -258,6 +264,28 @@ test(
         });
         assert.equal(response.statusCode, 404, response.body);
       }
+      const moved = await app.inject({
+        method: "PATCH",
+        url: mealUrl,
+        headers: user(owner),
+        payload: { mealType: "DINNER", capturedAt: "2026-08-22T17:00:00Z" },
+      });
+      assert.equal(moved.statusCode, 200, moved.body);
+      assert.equal(moved.json().data.mealType, "DINNER");
+      assert.equal(moved.json().data.items[0].provenance.version, "fixture");
+      assert.equal((await totals(owner)).json().data.mealCount, 0);
+      assert.equal(
+        (await totals(owner, "2026-08-23")).json().data.totals.calories,
+        125,
+      );
+      const weekly = await app.inject({
+        url: "/api/v1/nutrition/weekly?ending=2026-08-23&timeZone=Asia%2FHo_Chi_Minh",
+        headers: user(owner),
+      });
+      assert.equal(weekly.statusCode, 200, weekly.body);
+      assert.equal(weekly.json().data.days[5].mealCount, 0);
+      assert.equal(weekly.json().data.days[6].totals.calories, 125);
+      assert.equal(weekly.json().data.days[6].totals.protein, null);
       assert.equal(
         (
           await app.inject({
@@ -273,7 +301,7 @@ test(
         404,
       );
       assert.deepEqual((await listMeals(owner)).json().data, []);
-      const afterDelete = (await totals(owner)).json().data;
+      const afterDelete = (await totals(owner, "2026-08-23")).json().data;
       assert.equal(afterDelete.mealCount, 0);
       assert.equal(afterDelete.totals.calories, 0);
 
@@ -584,6 +612,18 @@ test(
       assert.equal(job.status, "PENDING");
       assert.equal((await get(other, job.analysisId)).statusCode, 404);
       assert.equal((await create(owner, reference)).statusCode, 400);
+      const submit = (userId: string, items: unknown[]) =>
+        app.inject({
+          method: "POST",
+          url: `/api/v1/meal-analysis/${job.analysisId}/confirm`,
+          headers: user(userId),
+          payload: { items },
+        });
+      assert.equal(
+        (await submit(owner, [{ foodId: food.id, quantity: 150, unit: "g" }]))
+          .statusCode,
+        409,
+      );
       await Promise.all([worker.processNext(), worker.processNext()]);
       assert.equal(calls, 1);
       const ready = (await get(owner, job.analysisId)).json().data;
@@ -613,13 +653,58 @@ test(
           .status,
         "REVIEW",
       );
-      const confirmed = await app.inject({
-        method: "POST",
-        url: `/api/v1/meal-analysis/${job.analysisId}/confirm`,
-        headers: user(owner),
-        payload: { items: [{ foodId: food.id, quantity: 150, unit: "g" }] },
-      });
+      const finalItems = [
+        {
+          foodId: food.id,
+          quantity: 150,
+          unit: "g",
+          predictionId: recognized.id,
+        },
+      ];
+      assert.equal((await submit(other, finalItems)).statusCode, 404);
+      assert.equal(
+        (
+          await submit(owner, [
+            { ...finalItems[0], predictionId: randomUUID() },
+          ])
+        ).statusCode,
+        400,
+      );
+      const incompatible = await submit(owner, [
+        ...finalItems,
+        { foodId: food.id, quantity: 100, unit: "ml" },
+      ]);
+      assert.equal(incompatible.statusCode, 400);
+      assert.match(incompatible.json().error.message, /Item 2/);
+      assert.equal(
+        await prisma.mealItem.count({ where: { mealId: job.mealId } }),
+        0,
+      );
+      const [confirmed, duplicate] = await Promise.all([
+        submit(owner, finalItems),
+        submit(owner, finalItems),
+      ]);
       assert.equal(confirmed.statusCode, 200);
+      assert.equal(duplicate.statusCode, 200);
+      const saved = confirmed.json().data;
+      assert.equal(saved.id, job.mealId);
+      assert.deepEqual(duplicate.json().data, saved);
+      const diary = await app.inject({
+        url: "/api/v1/meals?status=CONFIRMED",
+        headers: user(owner),
+      });
+      assert.equal(diary.statusCode, 200);
+      assert.deepEqual(diary.json().data, [saved]);
+      const detail = await app.inject({
+        url: `/api/v1/meals/${saved.id}`,
+        headers: user(owner),
+      });
+      assert.equal(detail.statusCode, 200);
+      assert.deepEqual(detail.json().data, saved);
+      assert.equal(
+        confirmed.json().data.items[0].provenance.version,
+        "test-v1",
+      );
       assert.equal(confirmed.json().data.totals.calories, 225);
       assert.equal(confirmed.json().data.totals.protein, null);
       const snapshot = await prisma.mealItemNutrition.findFirstOrThrow({
@@ -627,6 +712,20 @@ test(
       });
       assert.equal(snapshot.nutritionVersionId, version.id);
       assert.equal(snapshot.sourceId, source.id);
+      assert.equal(
+        await prisma.mealItem.count({ where: { mealId: job.mealId } }),
+        1,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: "DELETE",
+            url: `/api/v1/meals/${job.mealId}?draftOnly=true`,
+            headers: user(owner),
+          })
+        ).statusCode,
+        409,
+      );
 
       resultMode = "empty";
       const empty = (await create(owner, (await upload()).reference)).json()

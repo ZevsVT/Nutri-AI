@@ -46,11 +46,15 @@ request ID and server logs for diagnosis.
 | `POST /meal-analysis` | Required | Accept an image/input reference and create a pending job |
 | `GET /meal-analysis/:id` | Required | Poll `PENDING`, `PROCESSING`, `READY`, or `FAILED` |
 | `POST /meal-analysis/:id/confirm` | Required | Apply reviewed items and persist snapshots |
-| `GET /nutrition/daily?date=` | Required | Confirmed meal totals for a day |
+| `GET /nutrition/daily?date=&timeZone=` | Required | Confirmed meal totals for a calendar day |
 | `GET /nutrition/weekly?from=&to=` | Required | Confirmed meal totals for a period |
+| `GET /nutrition/weekly?ending=&timeZone=` | Required | Seven local calendar days of nutrition insights |
 | `POST /ai/chat` | Required | Grounded assistant response from server context |
 | `GET /recipes` | Public | Published recipe browsing |
 | `POST/GET /water` | Required | Create and list water logs |
+| `GET /habits/daily?date=&timeZone=` | Required | Daily hydration total and logged plant foods |
+| `POST /habits/plants` | Required | Log one plant food for a calendar day |
+| `GET/PATCH /profile/nutrition` | Required | Read or update the account’s nutrition goals and preferences |
 | `GET /insights` | Required | User-owned transparent nutrition insights |
 | `POST /barcode/scan` | Required | Exact local GTIN lookup with canonical food, package and nutrition provenance |
 | `POST /storage/uploads` | Required | Validate and store one private JPEG, PNG, or WebP image |
@@ -61,16 +65,22 @@ request ID and server logs for diagnosis.
 ## Meal diary
 
 The web diary uses authenticated `GET /api/v1/meals` with server-side
-pagination and optional meal type, status, and date filters. Its date picker
-uses the browser's local day and sends inclusive ISO `from` and `to`
-boundaries. After a save the diary can read the existing meal by its returned
-ID. `PATCH /api/v1/meals/:id` accepts name and notes, and accepts date or
-meal type while the meal is unconfirmed. `DELETE` soft-deletes the entry
-and applies private image retention when an image is attached.
+pagination and optional meal type, status, and date filters. A calendar-day
+filter accepts `date` and `timeZone`. The explicit `from` and `to` filters
+accept inclusive ISO boundaries. After a save the diary can read the existing meal by its returned
+ID. `PATCH /api/v1/meals/:id` accepts name, notes, date, and meal type.
+Changing the date moves the meal and its existing nutrition snapshots to
+the corresponding diary day. The diary reads attached photos through the
+authenticated storage endpoint. `DELETE` soft-deletes the entry and
+applies private image retention when an image is attached.
 
 ## Confirmation semantics
 
 ### Photo recognition
+
+The full `GET /api/v1` response includes `photoAnalysisAvailable`. Analyze
+offers photo capture and upload when the API has a vision provider and a
+database configured. Manual meal entry is available either way.
 
 Send a private JPEG, PNG, or WebP through `POST /api/v1/storage/uploads`,
 then post `{"inputType":"IMAGE","inputReference":"storage://object/{uuid}"}`
@@ -107,6 +117,14 @@ marks the meal confirmed in one transaction. Snapshots are write-once and all
 daily/weekly totals read those snapshots. Retrying a completed confirmation is
 safe and does not recalculate historical values.
 
+An item can include its original `predictionId` when the user keeps or edits
+a prediction. Each ID must belong to the owned analysis and appear only once.
+New items omit it and removed suggestions are absent from the final list.
+Confirmed meal details include snapshot source and version alongside the
+saved portion when provenance is available. The Analyze cancel action uses
+`DELETE /api/v1/meals/:id?draftOnly=true` so discarding a draft cannot delete
+a meal that has already been confirmed.
+
 Meal ownership is enforced in the service/repository boundary using the
 authenticated user ID. A missing owned resource is reported as a stable
 `MEAL_NOT_FOUND`, `FOOD_NOT_FOUND`, or `ANALYSIS_NOT_FOUND` error rather than
@@ -127,6 +145,31 @@ explicit `AVAILABLE`, `PARTIAL` or `UNAVAILABLE` nutrition availability.
 Known identity can resolve without nutrition; unknown or inactive mappings
 return HTTP 200 `UNRESOLVED` with null product/source. The endpoint never saves
 a meal. See [packaged foods](packaged-foods.md) for examples, sources and imports.
+
+Daily nutrition accepts a calendar date (`YYYY-MM-DD`) and an optional time
+zone such as `Asia/Ho_Chi_Minh`. It defaults to UTC. The response includes
+the confirmed meals, their count, and totals for the requested period.
+`period.from` is inclusive and `period.to` is exclusive, even on days when a
+clock change alters the length of the local day. Days with no meals have
+zero totals.
+
+Weekly insights accept the last date of a seven-day period as
+`ending=YYYY-MM-DD` and the same optional `timeZone`. The response includes
+the period, totals, meal count, and seven chronological `days` with their
+dates, totals, and meal counts. An empty day has zero meals and zero totals.
+The `from` and `to` form continues to return a range summary and its meals.
+
+Water logs accept `amountMl`, `loggedAt`, and an optional UUID
+`clientEntryId`. Repeating that ID for the same account returns the original
+entry. Daily habits add up water within the requested local day. A plant food
+log accepts `date` and `name` and returns `added: false` when the same
+normalized name is already logged for that account and date.
+
+Nutrition settings return two groups, `goals` and `preferences`. A PATCH can
+send either group or both. Goals include energy, protein, carbohydrates,
+fat, fiber, water, and plant variety. Preferences include the reporting time
+zone, dietary style, preferred foods, and exclusions. The reporting time
+zone is used for the dashboard, diary filters, weekly insights, and habits.
 
 Unknown nutrients remain null in food and snapshot responses. Meal totals and
 daily/weekly totals are null for a nutrient when an included item lacks it;

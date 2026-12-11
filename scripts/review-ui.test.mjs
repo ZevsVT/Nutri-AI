@@ -4,6 +4,163 @@ import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("nutrition settings save through the session API and select report dates", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  const originalFetch = globalThis.fetch;
+  try {
+    const { updateNutritionSettings } = await vite.ssrLoadModule("/src/services/nutritionSettingsService.ts");
+    const { localDay, getDailyNutrition } = await vite.ssrLoadModule("/src/services/nutritionService.ts");
+    const { listMeals } = await vite.ssrLoadModule("/src/services/mealService.ts");
+    const timeZone = "Asia/Ho_Chi_Minh";
+    const date = localDay(new Date("2026-08-24T17:00:00Z"), timeZone);
+    assert.equal(date, "2026-08-25");
+    const preferences = { timeZone, dietaryPreference: "Vegetarian", foodPreferences: ["Tofu"], foodExclusions: [] };
+    const { signal } = new AbortController();
+    globalThis.fetch = async (url, options) => {
+      assert.equal(options.credentials, "include");
+      if (url.endsWith("/profile/nutrition")) {
+        assert.equal(options.method, "PATCH");
+        assert.deepEqual(JSON.parse(options.body), { preferences });
+        return Response.json({ success: true, data: { preferences } });
+      }
+      const query = new URLSearchParams(url.split("?")[1]);
+      assert.equal(query.get("date"), date);
+      assert.equal(query.get("timeZone"), timeZone);
+      return Response.json({ success: true, data: [] });
+    };
+    assert.deepEqual((await updateNutritionSettings({ preferences }, signal)).preferences, preferences);
+    await getDailyNutrition(date, signal, timeZone);
+    await listMeals({ page: 1, day: date, timeZone, status: "CONFIRMED", mealType: "" }, signal);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await vite.close();
+  }
+});
+
+test("weekly breakdown distinguishes an unlogged day from unknown nutrition", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  try {
+    const { NutrientRhythmChart } = await vite.ssrLoadModule("/src/components/insights/NutrientRhythmChart.tsx");
+    const html = renderToStaticMarkup(React.createElement(NutrientRhythmChart, {
+      days: [
+        { date: "2026-08-24", mealCount: 0, totals: { calories: 0 } },
+        { date: "2026-08-25", mealCount: 1, totals: { calories: null } },
+        { date: "2026-08-26", mealCount: 1, totals: { calories: 350 } },
+      ],
+    }));
+    assert.match(html, /No meals/);
+    assert.match(html, /Unknown/);
+    assert.match(html, /350 kcal/);
+    assert.equal((html.match(/<meter /g) ?? []).length, 1);
+  } finally {
+    await vite.close();
+  }
+});
+
+test("saved diary entries use authenticated storage URLs and editable dates", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  try {
+    const { mealPhotoUrl } = await vite.ssrLoadModule("/src/services/mealService.ts");
+    const { SavedMealDetail } = await vite.ssrLoadModule("/src/components/diary/SavedMealDetail.tsx");
+    const id = "89a64433-162f-436f-a4c8-761a1264cabb";
+    const imageReference = `storage://object/${id}`;
+    assert.ok(mealPhotoUrl(imageReference).endsWith(`/api/v1/storage/objects/${id}`));
+    assert.equal(mealPhotoUrl("https://invalid.example/meal.png"), null);
+    const html = renderToStaticMarkup(React.createElement(SavedMealDetail, {
+      meal: { id, name: "Saved lunch", mealType: "LUNCH", status: "CONFIRMED",
+        capturedAt: "2026-08-25T05:00:00Z", imageReference, items: [],
+        totals: { calories: 250, protein: null, carbohydrates: 30, fat: 10, fiber: null } },
+      onClose() {}, onUpdated() {}, onDeleted() {}, onExpired() {},
+    }));
+    assert.match(html, /Date and time/);
+    assert.match(html, /Meal type/);
+    assert.match(html, /alt="Photo of Saved lunch"/);
+  } finally {
+    await vite.close();
+  }
+});
+
+test("dashboard reads the local calendar day and displays unknown saved nutrients", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  const originalFetch = globalThis.fetch;
+  try {
+    const { getDailyNutrition } = await vite.ssrLoadModule("/src/services/nutritionService.ts");
+    const { TodayMeals } = await vite.ssrLoadModule("/src/components/dashboard/TodayMeals.tsx");
+    const totals = { calories: 385, protein: null, carbohydrates: 44, fat: 12, fiber: null };
+    const meal = { id: "saved-meal", mealType: "LUNCH", name: "Saved lunch",
+      capturedAt: "2026-08-25T05:00:00Z", totals };
+    const daily = { totals, meals: [meal], mealCount: 1 };
+    const { signal } = new AbortController();
+    globalThis.fetch = async (url, options) => {
+      const query = new URLSearchParams(url.split("?")[1]);
+      assert.ok(url.split("?")[0].endsWith("/nutrition/daily"));
+      assert.equal(query.get("date"), "2026-08-25");
+      assert.equal(query.get("timeZone"), Intl.DateTimeFormat().resolvedOptions().timeZone);
+      assert.equal(options.credentials, "include");
+      assert.equal(options.signal, signal);
+      return Response.json({ success: true, data: daily });
+    };
+    const result = await getDailyNutrition("2026-08-25", signal);
+    const props = { onSelectMeal() {}, onAddMeal() {}, onViewDiary() {} };
+    const html = renderToStaticMarkup(React.createElement(TodayMeals, { ...props, meals: result.meals }));
+    assert.match(html, /Saved lunch/);
+    assert.match(html, /385 kcal/);
+    assert.match(html, /Protein Unknown/);
+    const empty = renderToStaticMarkup(React.createElement(TodayMeals, { ...props, meals: [] }));
+    assert.match(empty, /No confirmed meals today/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await vite.close();
+  }
+});
+
+test("barcode lookup preserves digits and writes only a reviewed, sourced product", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const code = "036000291452";
+  const product = {
+    foodId: "product-id",
+    productName: "Test product",
+    nutritionAvailability: "PARTIAL",
+    nutrition: { preparation: "AS_SOLD", servingUnit: "g", servingAmount: 100, protein: null },
+  };
+  try {
+    const { scanBarcode, canLogProduct, saveScannedProduct } = await vite.ssrLoadModule("/src/services/barcodeService.ts");
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push({ url, body, credentials: init.credentials });
+      if (body.barcode === "invalid")
+        return Response.json({ success: false, error: { code: "VALIDATION_ERROR" } }, { status: 400 });
+      if (body.barcode === "00000000")
+        return Response.json({ success: true, data: { barcode: body.barcode, status: "UNRESOLVED", product: null } });
+      if (body.barcode)
+        return Response.json({ success: true, data: { barcode: body.barcode, status: "RESOLVED", product } });
+      return Response.json({ success: true, data: { id: "saved-meal" } });
+    };
+    const signal = new AbortController().signal;
+    await assert.rejects(scanBarcode("invalid", signal), /valid check digit/);
+    assert.equal((await scanBarcode("00000000", signal)).status, "UNRESOLVED");
+    const found = await scanBarcode(code, signal);
+    assert.equal(found.barcode, code);
+    assert.equal(found.product.nutrition.protein, null);
+    assert.equal(canLogProduct(found.product), true);
+    const unavailable = { ...product, nutritionAvailability: "UNAVAILABLE", nutrition: null };
+    assert.equal(canLogProduct(unavailable), false);
+    assert.throws(() => saveScannedProduct(unavailable, 75, "g"), /no usable nutrition reference/);
+    assert.equal(calls.length, 3);
+    assert.ok(calls.every(({ url }) => url.endsWith("/barcode/scan")));
+    assert.equal(calls[2].body.barcode, code);
+    assert.equal((await saveScannedProduct(found.product, 75, "g")).id, "saved-meal");
+    assert.ok(calls[3].url.endsWith("/meals"));
+    assert.deepEqual(calls[3].body.items, [{ foodId: "product-id", quantity: 75, unit: "g" }]);
+    assert.ok(calls.every(({ credentials }) => credentials === "include"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    await vite.close();
+  }
+});
+
 test("review frontend forms and session API client", async (context) => {
   const vite = await createServer({
     server: { middlewareMode: true },

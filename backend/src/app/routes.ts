@@ -27,10 +27,13 @@ import {
   createAnalysisSchema,
   createMealSchema,
   dailyNutritionSchema,
+  deleteMealSchema,
   foodSearchSchema,
   idParamsSchema,
   insightsSchema,
   listMealsSchema,
+  nutritionSettingsSchema,
+  plantFoodSchema,
   recipesSchema,
   updateMealSchema,
   waterListSchema,
@@ -137,6 +140,7 @@ export async function registerRoutes(
                   name: "Nutri-AI API",
                   version: "v1",
                   status: "running",
+                  photoAnalysisAvailable: false,
                 },
               },
             ],
@@ -280,7 +284,13 @@ export async function registerRoutes(
   );
   app.delete(
     `${API_PREFIX}/meals/:id`,
-    { ...privateRoute, ...validate("params", idParamsSchema) },
+    {
+      ...privateRoute,
+      preValidation: [
+        validateRequest("params", idParamsSchema),
+        validateRequest("query", deleteMealSchema),
+      ],
+    },
     handler(apiController.deleteMeal),
   );
 
@@ -298,8 +308,10 @@ export async function registerRoutes(
     `${API_PREFIX}/meal-analysis/:id/confirm`,
     {
       ...privateRoute,
-      ...validate("params", idParamsSchema),
-      ...validate("body", confirmAnalysisSchema),
+      preValidation: [
+        validateRequest("params", idParamsSchema),
+        validateRequest("body", confirmAnalysisSchema),
+      ],
     },
     handler(apiController.confirmAnalysis),
   );
@@ -335,9 +347,29 @@ export async function registerRoutes(
     handler(apiController.listWater),
   );
   app.get(
+    `${API_PREFIX}/habits/daily`,
+    { ...privateRoute, ...validate("query", dailyNutritionSchema) },
+    handler(apiController.dailyHabits),
+  );
+  app.post(
+    `${API_PREFIX}/habits/plants`,
+    { ...privateRoute, ...validate("body", plantFoodSchema) },
+    handler(apiController.logPlantFood),
+  );
+  app.get(
     `${API_PREFIX}/insights`,
     { ...privateRoute, ...validate("query", insightsSchema) },
     handler(apiController.listInsights),
+  );
+  app.get(
+    `${API_PREFIX}/profile/nutrition`,
+    privateRoute,
+    handler(apiController.nutritionSettings),
+  );
+  app.patch(
+    `${API_PREFIX}/profile/nutrition`,
+    { ...privateRoute, ...validate("body", nutritionSettingsSchema) },
+    handler(apiController.updateNutritionSettings),
   );
   app.post(
     `${API_PREFIX}/barcode/scan`,

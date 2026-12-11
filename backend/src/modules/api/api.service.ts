@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient, UserPreference } from "@prisma/client";
 import { AppError } from "../../common/errors/app-error.js";
 import { type BarcodeProvider } from "../../integrations/barcode/barcode-provider.js";
 import {
@@ -26,6 +26,13 @@ import type { MealVisionProvider } from "../../integrations/ai/openai-vision.js"
 import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
+import { calendarDayRange, calendarWeek } from "../nutrition/calendar-day.js";
+import type {
+  NutritionSettingsUpdate,
+  PlantFoodBody,
+  WaterBody,
+  WeeklyNutritionQuery,
+} from "./api.schemas.js";
 import {
   rankFoods,
   searchTokens,
@@ -61,6 +68,14 @@ export interface MealItemInput {
   displayName?: string;
 }
 
+type ReviewedMealItem = MealItemInput & { predictionId?: string };
+type NutritionProvenance = {
+  source: string;
+  version: string;
+  servingAmount: number;
+  servingUnit: string;
+};
+
 export interface MealInput {
   mealType: "BREAKFAST" | "LUNCH" | "DINNER" | "SNACK" | "OTHER";
   capturedAt: Date;
@@ -81,12 +96,7 @@ export interface MealDto {
     MealItemInput & {
       id: string;
       nutrition?: NutritionTotals;
-      provenance?: {
-        source: string;
-        version: string;
-        servingAmount: number;
-        servingUnit: string;
-      };
+      provenance?: NutritionProvenance;
     }
   >;
   totals: NutritionTotals;
@@ -120,6 +130,13 @@ export interface AnalysisDto {
   error?: { code: string; message: string };
 }
 
+type NutritionSummary = {
+  period: { from: string; to: string };
+  totals: NutritionTotals;
+  mealCount: number;
+  meals: MealDto[];
+};
+
 export interface BusinessApiService {
   searchFoods(input: {
     query: string;
@@ -152,7 +169,7 @@ export interface BusinessApiService {
       mealType?: MealInput["mealType"];
     },
   ): Promise<MealDto>;
-  deleteMeal(userId: string, id: string): Promise<void>;
+  deleteMeal(userId: string, id: string, draftOnly?: boolean): Promise<void>;
   createAnalysis(
     userId: string,
     input: { mealId?: string; inputType: string; inputReference: string },
@@ -161,13 +178,16 @@ export interface BusinessApiService {
   confirmAnalysis(
     userId: string,
     id: string,
-    items: MealItemInput[],
+    items: ReviewedMealItem[],
   ): Promise<MealDto>;
-  dailyNutrition(userId: string, date: Date): Promise<Record<string, unknown>>;
+  dailyNutrition(
+    userId: string,
+    date: Date,
+    timeZone?: string,
+  ): Promise<NutritionSummary>;
   weeklyNutrition(
     userId: string,
-    from: Date,
-    to: Date,
+    query: WeeklyNutritionQuery,
   ): Promise<Record<string, unknown>>;
   chat(
     userId: string,
@@ -181,17 +201,84 @@ export interface BusinessApiService {
   }): Promise<{ data: Record<string, unknown>[]; total: number }>;
   createWater(
     userId: string,
-    input: { amountMl: number; loggedAt: Date },
+    input: WaterBody,
   ): Promise<Record<string, unknown>>;
   listWater(
     userId: string,
     input: { from?: Date; to?: Date; page: number; pageSize: number },
   ): Promise<{ data: Record<string, unknown>[]; total: number }>;
+  dailyHabits(
+    userId: string,
+    date: Date,
+    timeZone?: string,
+  ): Promise<{ waterMl: number; plants: string[] }>;
+  logPlantFood(
+    userId: string,
+    input: PlantFoodBody,
+  ): Promise<{ added: boolean }>;
+  nutritionSettings(userId: string): Promise<NutritionSettings>;
+  updateNutritionSettings(
+    userId: string,
+    update: NutritionSettingsUpdate,
+  ): Promise<NutritionSettings>;
   listInsights(
     userId: string,
     input: { page: number; pageSize: number },
   ): Promise<{ data: Record<string, unknown>[]; total: number }>;
   scanBarcode(userId: string, barcode: string): Promise<BarcodeScanResult>;
+}
+
+type NutritionSettings = Required<NutritionSettingsUpdate>;
+const defaultNutritionSettings: NutritionSettings = {
+  goals: {
+    calories: 2000,
+    protein: 90,
+    carbs: 220,
+    fat: 65,
+    fiber: 28,
+    waterMl: 2400,
+    plantDiversityTarget: 5,
+  },
+  preferences: {
+    timeZone: "Asia/Ho_Chi_Minh",
+    dietaryPreference: null,
+    foodPreferences: [],
+    foodExclusions: [],
+  },
+};
+
+function nutritionSettingsDto(row: UserPreference | null): NutritionSettings {
+  if (!row) return defaultNutritionSettings;
+  const {
+    calories,
+    protein,
+    carbs,
+    fat,
+    fiber,
+    waterMl,
+    plantDiversityTarget,
+    timezone,
+    dietaryPreference,
+    foodPreferences,
+    foodExclusions,
+  } = row;
+  return {
+    goals: {
+      calories,
+      protein,
+      carbs,
+      fat,
+      fiber,
+      waterMl,
+      plantDiversityTarget,
+    },
+    preferences: {
+      timeZone: timezone,
+      dietaryPreference,
+      foodPreferences,
+      foodExclusions,
+    },
+  };
 }
 
 const emptyTotals = (): NutritionTotals => ({
@@ -230,6 +317,46 @@ const addTotals = (
       ? null
       : left.fiber + right.fiber,
 });
+
+function nutritionSummary(
+  meals: MealDto[],
+  from: Date,
+  to: Date,
+): NutritionSummary {
+  return {
+    period: { from: from.toISOString(), to: to.toISOString() },
+    totals: meals.reduce(
+      (sum, meal) => addTotals(sum, meal.totals),
+      emptyTotals(),
+    ),
+    mealCount: meals.length,
+    meals,
+  };
+}
+
+async function weeklySummary(
+  query: WeeklyNutritionQuery,
+  aggregate: (
+    from: Date,
+    to: Date,
+  ) => Promise<NutritionSummary> | NutritionSummary,
+) {
+  if (!("ending" in query)) return aggregate(query.from, query.to);
+  const days = calendarWeek(query.ending, query.timeZone);
+  const { meals, ...summary } = await aggregate(days[0]!.from, days.at(-1)!.to);
+  return {
+    ...summary,
+    days: days.map(({ date, from, to }) => {
+      const dayMeals = meals.filter((meal) => {
+        const capturedAt = new Date(meal.capturedAt);
+        return capturedAt >= from && capturedAt < to;
+      });
+      const { totals, mealCount } = nutritionSummary(dayMeals, from, to);
+      return { date, totals, mealCount };
+    }),
+  };
+}
+
 const pageOf = <T>(rows: T[], page: number, pageSize: number) =>
   rows.slice((page - 1) * pageSize, page * pageSize);
 
@@ -327,10 +454,17 @@ export class InMemoryBusinessApiService implements BusinessApiService {
       };
     });
   private readonly meals: MemoryMeal[] = [];
+  private readonly settings = new Map<string, NutritionSettings>();
   private readonly analyses: MemoryAnalysis[] = [];
   private readonly water: Array<
-    Record<string, unknown> & { userId: string; loggedAt: Date }
+    WaterBody & { id: string; userId: string; createdAt: Date }
   > = [];
+  private readonly plants: Array<{
+    userId: string;
+    day: string;
+    key: string;
+    name: string;
+  }> = [];
 
   async searchFoods({
     query,
@@ -423,7 +557,10 @@ export class InMemoryBusinessApiService implements BusinessApiService {
         (!input.mealType || meal.mealType === input.mealType) &&
         (!input.status || meal.status === input.status),
     );
-    rows.sort((a, b) => b.capturedAt.localeCompare(a.capturedAt));
+    rows.sort(
+      (a, b) =>
+        b.capturedAt.localeCompare(a.capturedAt) || b.id.localeCompare(a.id),
+    );
     return {
       data: pageOf(
         rows.map((meal) => this.publicMeal(meal)),
@@ -450,11 +587,6 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     },
   ) {
     const meal = this.findMeal(userId, id);
-    if (meal.status === "CONFIRMED" && (input.mealType || input.capturedAt))
-      throw new AppError(
-        "INVALID_STATE",
-        "Confirmed meal nutrition cannot be changed",
-      );
     Object.assign(
       meal,
       input.name === undefined ? {} : { name: input.name },
@@ -467,8 +599,10 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     return this.publicMeal(meal);
   }
 
-  async deleteMeal(userId: string, id: string) {
+  async deleteMeal(userId: string, id: string, draftOnly = false) {
     const meal = this.findMeal(userId, id);
+    if (draftOnly && meal.status === "CONFIRMED")
+      throw new AppError("INVALID_STATE", "This meal is already confirmed");
     meal.deleted = true;
     await this.storageService?.retainAfterMealDelete(
       meal.imageReference,
@@ -499,6 +633,10 @@ export class InMemoryBusinessApiService implements BusinessApiService {
         })
       ).id;
     const meal = this.findMeal(userId, mealId);
+    if (!input.mealId) {
+      meal.status = "ANALYZING";
+      meal.confirmedAt = null;
+    }
     if (input.inputType === "IMAGE") meal.imageReference = input.inputReference;
     const analysis: MemoryAnalysis = {
       analysisId: randomUUID(),
@@ -526,6 +664,7 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     if (analysis.status === "PENDING" || analysis.status === "PROCESSING")
       throw new AppError("ANALYSIS_NOT_READY", "Meal analysis is not ready");
     const meal = this.findMeal(userId, analysis.mealId);
+    if (meal.status === "CONFIRMED") return this.publicMeal(meal);
     const mapped = items.map((item) => this.toMealItem(item));
     meal.items = mapped;
     meal.status = "CONFIRMED";
@@ -538,27 +677,32 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     return this.publicMeal(meal);
   }
 
-  async dailyNutrition(userId: string, date: Date) {
-    const day = date.toISOString().slice(0, 10);
-    const meals = this.meals.filter(
-      (meal) =>
-        meal.userId === userId &&
-        !meal.deleted &&
-        meal.status === "CONFIRMED" &&
-        meal.capturedAt.slice(0, 10) === day,
-    );
-    return this.summary(meals);
+  async dailyNutrition(userId: string, date: Date, timeZone = "UTC") {
+    const { from, to } = calendarDayRange(date, timeZone);
+    return this.aggregateNutrition(userId, from, to);
   }
-  async weeklyNutrition(userId: string, from: Date, to: Date) {
+  async weeklyNutrition(userId: string, query: WeeklyNutritionQuery) {
+    return weeklySummary(query, (from, to) =>
+      this.aggregateNutrition(userId, from, to),
+    );
+  }
+  private aggregateNutrition(userId: string, from: Date, to: Date) {
     const meals = this.meals.filter(
       (meal) =>
         meal.userId === userId &&
         !meal.deleted &&
         meal.status === "CONFIRMED" &&
         new Date(meal.capturedAt) >= from &&
-        new Date(meal.capturedAt) <= to,
+        new Date(meal.capturedAt) < to,
     );
-    return this.summary(meals);
+    meals.sort((left, right) =>
+      left.capturedAt.localeCompare(right.capturedAt),
+    );
+    return nutritionSummary(
+      meals.map((meal) => this.publicMeal(meal)),
+      from,
+      to,
+    );
   }
   async chat(userId: string, message: string) {
     const summary = await this.dailyNutrition(userId, new Date());
@@ -576,18 +720,24 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     void input;
     return { data: [], total: 0 };
   }
-  async createWater(
-    userId: string,
-    input: { amountMl: number; loggedAt: Date },
-  ) {
+  async createWater(userId: string, input: WaterBody) {
+    const existing =
+      input.clientEntryId &&
+      this.water.find(
+        (row) =>
+          row.userId === userId && row.clientEntryId === input.clientEntryId,
+      );
+    if (existing) {
+      const { id, amountMl, loggedAt, createdAt } = existing;
+      return { id, amountMl, loggedAt, createdAt };
+    }
     const row = {
       id: randomUUID(),
-      userId,
       amountMl: input.amountMl,
-      loggedAt: input.loggedAt.toISOString(),
-      createdAt: new Date().toISOString(),
+      loggedAt: input.loggedAt,
+      createdAt: new Date(),
     };
-    this.water.push({ ...row, loggedAt: input.loggedAt });
+    this.water.push({ ...row, userId, clientEntryId: input.clientEntryId });
     return row;
   }
   async listWater(
@@ -601,9 +751,57 @@ export class InMemoryBusinessApiService implements BusinessApiService {
         (!input.to || row.loggedAt <= input.to),
     );
     return {
-      data: pageOf(rows, input.page, input.pageSize),
+      data: pageOf(rows, input.page, input.pageSize).map(
+        ({ id, amountMl, loggedAt, createdAt }) => ({
+          id,
+          amountMl,
+          loggedAt,
+          createdAt,
+        }),
+      ),
       total: rows.length,
     };
+  }
+  async dailyHabits(userId: string, date: Date, timeZone = "UTC") {
+    const { from, to } = calendarDayRange(date, timeZone);
+    const day = date.toISOString().slice(0, 10);
+    const waterMl = this.water
+      .filter(
+        (row) =>
+          row.userId === userId && row.loggedAt >= from && row.loggedAt < to,
+      )
+      .reduce((sum, row) => sum + row.amountMl, 0);
+    const plants = this.plants
+      .filter((row) => row.userId === userId && row.day === day)
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((row) => row.name);
+    return { waterMl, plants };
+  }
+  async logPlantFood(userId: string, { date, name }: PlantFoodBody) {
+    const day = date.toISOString().slice(0, 10);
+    const key = normalizeFoodText(name);
+    if (
+      this.plants.some(
+        (row) => row.userId === userId && row.day === day && row.key === key,
+      )
+    )
+      return { added: false };
+    this.plants.push({ userId, day, key, name });
+    return { added: true };
+  }
+  async nutritionSettings(userId: string) {
+    return this.settings.get(userId) ?? defaultNutritionSettings;
+  }
+  async updateNutritionSettings(
+    userId: string,
+    update: NutritionSettingsUpdate,
+  ) {
+    const settings = {
+      ...(this.settings.get(userId) ?? defaultNutritionSettings),
+      ...update,
+    };
+    this.settings.set(userId, settings);
+    return settings;
   }
   async listInsights(
     userId: string,
@@ -683,20 +881,6 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     void userId;
     void corrections;
     return publicAnalysis;
-  }
-  private summary(meals: MemoryMeal[]) {
-    return {
-      period: {
-        from: meals.at(-1)?.capturedAt ?? null,
-        to: meals[0]?.capturedAt ?? null,
-      },
-      totals: meals.reduce(
-        (sum, meal) => addTotals(sum, meal.totals),
-        emptyTotals(),
-      ),
-      mealCount: meals.length,
-      meals: meals.map((meal) => this.publicMeal(meal)),
-    };
   }
 }
 
@@ -938,11 +1122,20 @@ export class PrismaBusinessApiService implements BusinessApiService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.meal.findMany({
         where,
-        orderBy: { capturedAt: "desc" },
+        orderBy: [{ capturedAt: "desc" }, { id: "desc" }],
         skip: (input.page - 1) * input.pageSize,
         take: input.pageSize,
         include: {
-          items: { include: { food: true, nutritionSnapshot: true } },
+          items: {
+            include: {
+              nutritionSnapshot: {
+                include: {
+                  source: { select: { name: true } },
+                  nutritionVersion: { select: { version: true } },
+                },
+              },
+            },
+          },
           nutrition: true,
         },
       }),
@@ -982,40 +1175,30 @@ export class PrismaBusinessApiService implements BusinessApiService {
       mealType?: MealInput["mealType"];
     },
   ) {
-    const where = { id, userId, deletedAt: null };
-    const changesDateOrType = Boolean(input.mealType || input.capturedAt);
     const updated = await this.prisma.meal.updateMany({
-      where: {
-        ...where,
-        ...(changesDateOrType ? { status: { not: "CONFIRMED" } } : {}),
-      },
+      where: { id, userId, deletedAt: null },
       data: input,
     });
-    if (!updated.count) {
-      if (
-        changesDateOrType &&
-        (await this.prisma.meal.findFirst({
-          where: { ...where, status: "CONFIRMED" },
-          select: { id: true },
-        }))
-      )
-        throw new AppError(
-          "INVALID_STATE",
-          "Confirmed meal date and type cannot be changed",
-        );
+    if (!updated.count)
       throw new AppError("MEAL_NOT_FOUND", "Meal was not found");
-    }
     return this.getMeal(userId, id);
   }
 
-  async deleteMeal(userId: string, id: string) {
+  async deleteMeal(userId: string, id: string, draftOnly = false) {
     const meal = await this.prisma.meal.findFirst({
       where: { id, userId, deletedAt: null },
-      select: { imageUrl: true },
+      select: { imageUrl: true, status: true },
     });
     if (!meal) throw new AppError("MEAL_NOT_FOUND", "Meal was not found");
+    if (draftOnly && meal.status === "CONFIRMED")
+      throw new AppError("INVALID_STATE", "This meal is already confirmed");
     const result = await this.prisma.meal.updateMany({
-      where: { id, userId, deletedAt: null },
+      where: {
+        id,
+        userId,
+        deletedAt: null,
+        ...(draftOnly ? { status: { not: "CONFIRMED" } } : {}),
+      },
       data: { deletedAt: new Date(), status: "DELETED" },
     });
     if (result.count === 0)
@@ -1155,7 +1338,7 @@ export class PrismaBusinessApiService implements BusinessApiService {
     return this.analysisDto(analysis, analysis.predictions);
   }
 
-  async confirmAnalysis(userId: string, id: string, items: MealItemInput[]) {
+  async confirmAnalysis(userId: string, id: string, items: ReviewedMealItem[]) {
     const mealId = await this.prisma.$transaction(async (tx) => {
       const analysis = await tx.aIAnalysis.findFirst({
         where: { id, userId },
@@ -1173,6 +1356,39 @@ export class PrismaBusinessApiService implements BusinessApiService {
       });
       if (!meal) throw new AppError("MEAL_NOT_FOUND", "Meal was not found");
       if (meal.status === "CONFIRMED" && meal.confirmedAt) return meal.id;
+      // The conditional write locks the meal before any snapshot changes.
+      // Concurrent requests recheck the status after the first commit.
+      const claim = await tx.meal.updateMany({
+        where: {
+          id: meal.id,
+          userId,
+          deletedAt: null,
+          status: { not: "CONFIRMED" },
+        },
+        data: { status: "CONFIRMED", confirmedAt: new Date() },
+      });
+      if (!claim.count) {
+        const saved = await tx.meal.findFirst({
+          where: { id: meal.id, userId, deletedAt: null, status: "CONFIRMED" },
+          select: { id: true },
+        });
+        if (saved) return saved.id;
+        throw new AppError("MEAL_NOT_FOUND", "Meal was not found");
+      }
+      const predictionIds = items.flatMap(({ predictionId }) =>
+        predictionId ? [predictionId] : [],
+      );
+      if (
+        predictionIds.length !== new Set(predictionIds).size ||
+        (predictionIds.length &&
+          (await tx.aIFoodPrediction.count({
+            where: { id: { in: predictionIds }, analysisId: id },
+          })) !== predictionIds.length)
+      )
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Review items must reference distinct predictions from this analysis",
+        );
       const foods = await tx.food.findMany({
         where: {
           id: { in: items.map((item) => item.foodId) },
@@ -1192,7 +1408,7 @@ export class PrismaBusinessApiService implements BusinessApiService {
         );
       await tx.mealItem.deleteMany({ where: { mealId: meal.id } });
       const totals = emptyTotals();
-      for (const item of items) {
+      for (const [index, item] of items.entries()) {
         const food = foods.find((candidate) => candidate.id === item.foodId);
         const nutrition = latestNutrition(
           food?.nutritionRecords ?? [],
@@ -1201,9 +1417,15 @@ export class PrismaBusinessApiService implements BusinessApiService {
         if (!food || !nutrition)
           throw new AppError(
             "NUTRITION_DATA_UNAVAILABLE",
-            "Nutrition data is unavailable for one or more foods",
+            `Nutrition data is unavailable for item ${index + 1}`,
           );
-        const values = scaledNutrition(nutrition, item.quantity, item.unit);
+        let values;
+        try {
+          values = scaledNutrition(nutrition, item.quantity, item.unit);
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          throw new AppError(error.code, `Item ${index + 1}: ${error.message}`);
+        }
         Object.assign(totals, addTotals(totals, values));
         const created = await tx.mealItem.create({
           data: {
@@ -1228,6 +1450,7 @@ export class PrismaBusinessApiService implements BusinessApiService {
         await tx.aICorrection.create({
           data: {
             analysisId: analysis.id,
+            predictionId: item.predictionId,
             userId,
             correctionType: "FOOD_ADDED",
             correctedFoodId: food.id,
@@ -1256,10 +1479,6 @@ export class PrismaBusinessApiService implements BusinessApiService {
           totalFiber: totals.fiber,
         },
       });
-      await tx.meal.update({
-        where: { id: meal.id },
-        data: { status: "CONFIRMED", confirmedAt: new Date() },
-      });
       await tx.aIAnalysis.update({
         where: { id },
         data: { status: "COMPLETED", completedAt: new Date() },
@@ -1269,15 +1488,14 @@ export class PrismaBusinessApiService implements BusinessApiService {
     return this.getMeal(userId, mealId);
   }
 
-  async dailyNutrition(userId: string, date: Date) {
-    const from = new Date(date);
-    from.setUTCHours(0, 0, 0, 0);
-    const to = new Date(from);
-    to.setUTCDate(to.getUTCDate() + 1);
+  async dailyNutrition(userId: string, date: Date, timeZone = "UTC") {
+    const { from, to } = calendarDayRange(date, timeZone);
     return this.aggregateNutrition(userId, from, to);
   }
-  async weeklyNutrition(userId: string, from: Date, to: Date) {
-    return this.aggregateNutrition(userId, from, to);
+  async weeklyNutrition(userId: string, query: WeeklyNutritionQuery) {
+    return weeklySummary(query, (from, to) =>
+      this.aggregateNutrition(userId, from, to),
+    );
   }
   async chat(userId: string, message: string) {
     const summary = await this.dailyNutrition(userId, new Date());
@@ -1329,13 +1547,22 @@ export class PrismaBusinessApiService implements BusinessApiService {
       total,
     };
   }
-  async createWater(
-    userId: string,
-    input: { amountMl: number; loggedAt: Date },
-  ) {
-    return this.prisma.waterLog.create({
-      data: { userId, amountMl: input.amountMl, loggedAt: input.loggedAt },
-      select: { id: true, amountMl: true, loggedAt: true, createdAt: true },
+  async createWater(userId: string, input: WaterBody) {
+    const data = { userId, ...input };
+    const select = {
+      id: true,
+      amountMl: true,
+      loggedAt: true,
+      createdAt: true,
+    };
+    if (!input.clientEntryId)
+      return this.prisma.waterLog.create({ data, select });
+    await this.prisma.waterLog.createMany({ data, skipDuplicates: true });
+    return this.prisma.waterLog.findUniqueOrThrow({
+      where: {
+        userId_clientEntryId: { userId, clientEntryId: input.clientEntryId },
+      },
+      select,
     });
   }
   async listWater(
@@ -1379,6 +1606,59 @@ export class PrismaBusinessApiService implements BusinessApiService {
       this.prisma.nutritionInsight.count({ where }),
     ]);
     return { data: rows, total };
+  }
+  async dailyHabits(userId: string, date: Date, timeZone = "UTC") {
+    const { from, to } = calendarDayRange(date, timeZone);
+    const day = new Date(date);
+    day.setUTCHours(0, 0, 0, 0);
+    const [water, plants] = await this.prisma.$transaction([
+      this.prisma.waterLog.aggregate({
+        where: { userId, loggedAt: { gte: from, lt: to } },
+        _sum: { amountMl: true },
+      }),
+      this.prisma.plantFoodLog.findMany({
+        where: { userId, day },
+        orderBy: { foodKey: "asc" },
+        select: { name: true },
+      }),
+    ]);
+    return {
+      waterMl: water._sum.amountMl ?? 0,
+      plants: plants.map((plant) => plant.name),
+    };
+  }
+  async logPlantFood(userId: string, { date, name }: PlantFoodBody) {
+    const result = await this.prisma.plantFoodLog.createMany({
+      data: { userId, day: date, name, foodKey: normalizeFoodText(name) },
+      skipDuplicates: true,
+    });
+    return { added: result.count === 1 };
+  }
+  async nutritionSettings(userId: string) {
+    return nutritionSettingsDto(
+      await this.prisma.userPreference.findUnique({ where: { userId } }),
+    );
+  }
+  async updateNutritionSettings(
+    userId: string,
+    { goals, preferences }: NutritionSettingsUpdate,
+  ) {
+    const data = {
+      ...goals,
+      ...(preferences && {
+        timezone: preferences.timeZone,
+        dietaryPreference: preferences.dietaryPreference,
+        foodPreferences: preferences.foodPreferences,
+        foodExclusions: preferences.foodExclusions,
+      }),
+    };
+    return nutritionSettingsDto(
+      await this.prisma.userPreference.upsert({
+        where: { userId },
+        create: { userId, ...data },
+        update: data,
+      }),
+    );
   }
   async scanBarcode(_userId: string, barcode: string) {
     return new BarcodeService(this.barcodeProvider).scan(barcode);
@@ -1537,31 +1817,10 @@ export class PrismaBusinessApiService implements BusinessApiService {
       include: { items: { include: { nutritionSnapshot: true } } },
       orderBy: { capturedAt: "asc" },
     });
-    const totals = meals
-      .flatMap((meal) => meal.items)
-      .reduce(
-        (sum, item) =>
-          addTotals(
-            sum,
-            item.nutritionSnapshot
-              ? {
-                  calories: nullableNumber(item.nutritionSnapshot.calories),
-                  protein: nullableNumber(item.nutritionSnapshot.protein),
-                  carbohydrates: nullableNumber(
-                    item.nutritionSnapshot.carbohydrates,
-                  ),
-                  fat: nullableNumber(item.nutritionSnapshot.fat),
-                  fiber: nullableNumber(item.nutritionSnapshot.fiber),
-                }
-              : unknownTotals(),
-          ),
-        emptyTotals(),
-      );
-    return {
-      period: { from: from.toISOString(), to: to.toISOString() },
-      totals,
-      mealCount: meals.length,
-      meals: meals.map((meal) => this.mealDto(meal)),
-    };
+    return nutritionSummary(
+      meals.map((meal) => this.mealDto(meal)),
+      from,
+      to,
+    );
   }
 }

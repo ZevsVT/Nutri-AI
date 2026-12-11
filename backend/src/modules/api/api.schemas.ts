@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { gtinSchema } from "../foods/barcode-normalization.js";
 import { paginationSchema } from "../../common/middleware/request-validation.js";
+import { isTimeZone } from "../nutrition/calendar-day.js";
 
 const id = z.string().trim().min(1).max(128);
 const date = z.coerce.date();
@@ -49,13 +50,25 @@ export const listMealsSchema = withValidRange(
   paginationSchema
     .extend({
       ...rangeFields,
+      date: z.iso
+        .date()
+        .transform((value) => new Date(value))
+        .optional(),
+      timeZone: z
+        .string()
+        .max(64)
+        .refine(isTimeZone, "Invalid time zone")
+        .optional(),
       mealType: mealType.optional(),
       status: z
         .enum(["DRAFT", "ANALYZING", "REVIEW", "CONFIRMED", "FAILED"])
         .optional(),
     })
     .strict(),
-);
+).refine((value) => !value.date || (!value.from && !value.to), {
+  message: "date cannot be combined with from or to",
+  path: ["date"],
+});
 export const updateMealSchema = z
   .object({
     name: z.string().trim().min(1).max(160).optional(),
@@ -76,21 +89,42 @@ export const createAnalysisSchema = z
   })
   .strict();
 export const confirmAnalysisSchema = z
-  .object({ items: z.array(itemSchema).min(1).max(100) })
+  .object({
+    items: z
+      .array(itemSchema.extend({ predictionId: z.uuid().optional() }))
+      .min(1)
+      .max(100),
+  })
+  .strict();
+export const deleteMealSchema = z
+  .object({ draftOnly: z.literal("true").optional() })
   .strict();
 export const dailyNutritionSchema = z
-  .object({ date: z.coerce.date() })
-  .strict();
-export const weeklyNutritionSchema = paginationSchema
-  .extend(rangeFields)
-  .refine((value) => !value.from || !value.to || value.from <= value.to, {
-    message: "from must be before or equal to to",
-    path: ["from"],
+  .object({
+    date: z
+      .union([z.iso.date(), z.iso.datetime({ offset: true })])
+      .transform((value) => new Date(value)),
+    timeZone: z
+      .string()
+      .max(64)
+      .refine(isTimeZone, "Invalid time zone")
+      .optional(),
   })
-  .refine((value) => value.from && value.to, {
-    message: "from and to are required",
-    path: ["from"],
-  });
+  .strict();
+export const weeklyNutritionSchema = z.union([
+  z
+    .object({
+      ending: z.iso.date().transform((value) => new Date(value)),
+      timeZone: z
+        .string()
+        .max(64)
+        .refine(isTimeZone, "Invalid time zone")
+        .default("UTC"),
+    })
+    .strict(),
+  withValidRange(paginationSchema.extend({ from: date, to: date }).strict()),
+]);
+export type WeeklyNutritionQuery = z.infer<typeof weeklyNutritionSchema>;
 export const chatSchema = z
   .object({ message: z.string().trim().min(1).max(4_000) })
   .strict();
@@ -113,11 +147,61 @@ export const waterSchema = z
   .object({
     amountMl: z.coerce.number().int().positive().max(100_000),
     loggedAt: date,
+    clientEntryId: z.uuid().optional(),
   })
   .strict();
 export const waterListSchema = withValidRange(
   paginationSchema.extend(rangeFields).strict(),
 );
+export const plantFoodSchema = z
+  .object({
+    date: z.iso.date().transform((value) => new Date(value)),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .regex(/\p{L}/u, "Enter a plant food name"),
+  })
+  .strict();
+export type PlantFoodBody = z.infer<typeof plantFoodSchema>;
+export type WaterBody = z.infer<typeof waterSchema>;
+const dailyTarget = (maximum: number) => z.number().int().min(1).max(maximum);
+const foodNames = z.array(z.string().trim().min(1).max(100)).max(25);
+export const nutritionSettingsSchema = z
+  .object({
+    goals: z
+      .object({
+        calories: dailyTarget(20_000),
+        protein: dailyTarget(2_000),
+        carbs: dailyTarget(2_000),
+        fat: dailyTarget(2_000),
+        fiber: dailyTarget(2_000),
+        waterMl: dailyTarget(20_000),
+        plantDiversityTarget: dailyTarget(100),
+      })
+      .strict()
+      .optional(),
+    preferences: z
+      .object({
+        timeZone: z
+          .string()
+          .trim()
+          .max(64)
+          .refine(isTimeZone, "Invalid time zone"),
+        dietaryPreference: z.string().trim().min(1).max(120).nullable(),
+        foodPreferences: foodNames,
+        foodExclusions: foodNames,
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (value) => value.goals || value.preferences,
+    "Provide goals or preferences",
+  );
+export type NutritionSettingsUpdate = z.infer<typeof nutritionSettingsSchema>;
 export const insightsSchema = paginationSchema.strict();
 export const barcodeSchema = z
   .object({
@@ -131,3 +215,4 @@ export type ListMealsQuery = z.infer<typeof listMealsSchema>;
 export type UpdateMealBody = z.infer<typeof updateMealSchema>;
 export type CreateAnalysisBody = z.infer<typeof createAnalysisSchema>;
 export type ConfirmAnalysisBody = z.infer<typeof confirmAnalysisSchema>;
+export type DeleteMealQuery = z.infer<typeof deleteMealSchema>;

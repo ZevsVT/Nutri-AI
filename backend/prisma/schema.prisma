@@ -145,6 +145,7 @@ model User {
   aiAnalyses      AIAnalysis[]
   aiCorrections   AICorrection[]
   waterLogs       WaterLog[]
+  plantFoodLogs   PlantFoodLog[]
   insights        NutritionInsight[]
   sessions        Session[]
   passwordResets  PasswordResetToken[]
@@ -184,16 +185,23 @@ model PasswordResetToken {
 }
 
 model UserPreference {
-  id                String   @id @default(uuid()) @db.Uuid
-  userId            String   @unique @db.Uuid
-  language          String   @default("vi") @db.VarChar(10)
-  timezone          String   @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
-  dietaryPreference String?  @db.VarChar(120)
-  activityContext   String?  @db.VarChar(120)
-  foodPreferences   String[] @default([])
-  foodExclusions    String[] @default([])
-  createdAt         DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String   @unique @db.Uuid
+  language             String   @default("vi") @db.VarChar(10)
+  timezone             String   @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
+  dietaryPreference    String?  @db.VarChar(120)
+  activityContext      String?  @db.VarChar(120)
+  foodPreferences      String[] @default([])
+  foodExclusions       String[] @default([])
+  calories             Int      @default(2000)
+  protein              Int      @default(90)
+  carbs                Int      @default(220)
+  fat                  Int      @default(65)
+  fiber                Int      @default(28)
+  waterMl              Int      @default(2400)
+  plantDiversityTarget Int      @default(5)
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -713,16 +721,30 @@ model RecipeNutrition {
 }
 
 model WaterLog {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @db.Uuid
-  amountMl  Int
-  loggedAt  DateTime @db.Timestamptz(3)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  clientEntryId String?  @db.Uuid
+  amountMl      Int
+  loggedAt      DateTime @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, clientEntryId])
   @@index([userId, loggedAt])
+}
+
+model PlantFoodLog {
+  id      String   @id @default(uuid()) @db.Uuid
+  userId  String   @db.Uuid
+  day     DateTime @db.Date
+  name    String   @db.VarChar(100)
+  foodKey String   @db.Text
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day, foodKey])
 }
 
 model NutritionInsight {
