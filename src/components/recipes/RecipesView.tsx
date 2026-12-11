@@ -1,143 +1,79 @@
-import { useState } from "react";
-import { Icon } from "../../icons";
-import { Tabs } from "../common/Tabs";
-import { recipes } from "../../data";
+import { useEffect, useState } from "react";
+import { ApiError } from "../../services/apiClient";
+import { listVietnameseRecipes, type CatalogRecipe } from "../../services/recipeService";
+import { Button } from "../common/Button";
 import { RecipeDetailModal } from "./RecipeDetailModal";
-import type { Meal, Recipe } from "../../types";
 
-interface RecipesViewProps {
-  onLogMealFromRecipe: (meal: Meal) => void;
-}
+export function RecipesView({ signedIn, onEditPreferences, onExpired }: {
+  signedIn: boolean;
+  onEditPreferences: () => void;
+  onExpired: () => void;
+}) {
+  const [personalized, setPersonalized] = useState(signedIn);
+  const [page, setPage] = useState(1);
+  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{ key: string; data: CatalogRecipe[] | null; totalPages: number }>();
+  const [selected, setSelected] = useState<CatalogRecipe | null>(null);
+  const key = `${personalized}:${page}:${retry}`;
+  const current = result?.key === key ? result : undefined;
 
-export function RecipesView({ onLogMealFromRecipe }: RecipesViewProps) {
-  const [filter, setFilter] = useState<string>("All");
-  const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
+  useEffect(() => {
+    const request = new AbortController();
+    listVietnameseRecipes(personalized, page, request.signal).then(({ data, meta }) => {
+      if (!request.signal.aborted) setResult({ key, data, totalPages: meta?.totalPages ?? 0 });
+    }).catch((error: unknown) => {
+      if (request.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) onExpired();
+      else setResult({ key, data: null, totalPages: 0 });
+    });
+    return () => request.abort();
+  }, [key, onExpired, page, personalized]);
 
-  const categories = [
-    { id: "All", label: "All Recipes" },
-    { id: "High protein", label: "High Protein" },
-    { id: "Vegetarian", label: "Vegetarian" },
-    { id: "Quick meal", label: "Quick (<20 min)" },
-  ];
-
-  const filteredRecipes = filter === "All"
-    ? recipes
-    : recipes.filter((r) => r.tag === filter);
-
-  const handleLogRecipe = (recipe: Recipe) => {
-    const newMeal: Meal = {
-      id: `recipe-meal-${Date.now()}`,
-      type: "Dinner",
-      name: recipe.title,
-      description: recipe.description,
-      time: "Just now",
-      date: "Today, Aug 22",
-      art: recipe.art,
-      image: recipe.image,
-      calories: recipe.calories,
-      protein: parseInt(recipe.protein, 10) || 25,
-      carbs: parseInt(recipe.carbs || "40", 10) || 40,
-      fat: parseInt(recipe.fat || "12", 10) || 12,
-      fiber: parseInt(recipe.fiber, 10) || 7,
-      confidence: 0.99,
-      portion: "1 serving",
-      tags: [recipe.tag, "Recipe"],
-      source: "NutriAI Curated Recipes",
-    };
-    onLogMealFromRecipe(newMeal);
-  };
+  function changeMode(next: boolean) {
+    setPersonalized(next);
+    setPage(1);
+  }
 
   return (
     <div className="view-container">
       <div className="view-header">
-        <div>
-          <p className="section-kicker">Nutrient-Dense Inspiration</p>
-          <h2>Recipes for Real Life</h2>
-          <p className="view-header-subtitle">
-            Culturally relevant, high-protein, and fiber-forward meal ideas.
-          </p>
-        </div>
-        <Tabs
-          tabs={categories}
-          activeTab={filter}
-          onChange={(f) => setFilter(f)}
-        />
+        <h2>Vietnamese recipes</h2>
+        {signedIn && <Button onClick={onEditPreferences}>Edit food preferences</Button>}
       </div>
-
+      {signedIn && (
+        <div className="dropzone-actions">
+          <Button aria-pressed={personalized} variant={personalized ? "primary" : "secondary"} onClick={() => changeMode(true)}>For you</Button>
+          <Button aria-pressed={!personalized} variant={!personalized ? "primary" : "secondary"} onClick={() => changeMode(false)}>Browse all</Button>
+        </div>
+      )}
+      {personalized && <p>Suggestions use your preferred foods, exclusions, and supported dietary styles. Check ingredient labels for allergens.</p>}
+      {!current && <p role="status">Loading recipes…</p>}
+      {current?.data === null && (
+        <p role="alert">Could not load recipes. <Button onClick={() => setRetry((value) => value + 1)}>Try again</Button></p>
+      )}
+      {current?.data?.length === 0 && (
+        <p>{personalized ? "No published recipes match your preferences." : "There are no published Vietnamese recipes yet."}</p>
+      )}
       <div className="recipe-cards-grid">
-        {filteredRecipes.map((recipe) => (
-          <article
-            key={recipe.id}
-            className="recipe-card-single"
-            onClick={() => setSelectedRecipe(recipe)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                setSelectedRecipe(recipe);
-              }
-            }}
-          >
-            <div className="recipe-card-cover">
-              <img src={recipe.image} alt={recipe.title} loading="lazy" />
-              <div
-                style={{
-                  position: "absolute",
-                  top: "10px",
-                  right: "10px",
-                  backgroundColor: "rgba(255, 255, 255, 0.9)",
-                  padding: "4px 8px",
-                  borderRadius: "var(--radius-pill)",
-                  fontSize: "0.75rem",
-                  fontWeight: 700,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "4px",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                <Icon name="clock" size={13} />
-                {recipe.time}
-              </div>
-            </div>
-            <div className="recipe-card-body">
-              <span className="badge badge-green" style={{ marginBottom: "6px" }}>
-                {recipe.tag}
-              </span>
-              <h3 style={{ fontSize: "1.05rem", marginBottom: "4px" }}>{recipe.title}</h3>
-              <p style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginBottom: "var(--space-3)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                {recipe.description}
-              </p>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  fontSize: "0.8125rem",
-                  fontWeight: 600,
-                  color: "var(--text-secondary)",
-                  paddingTop: "var(--space-2)",
-                  borderTop: "1px solid var(--border-subtle)",
-                }}
-              >
-                <span>{recipe.calories} kcal</span>
-                <span>{recipe.protein} protein</span>
-                <span style={{ color: "var(--brand-primary)", display: "flex", alignItems: "center", gap: "2px" }}>
-                  View <Icon name="arrow" size={13} />
-                </span>
-              </div>
-            </div>
+        {current?.data?.map((recipe) => (
+          <article className="card" key={recipe.id}>
+            <h3>{recipe.name.vi}</h3>
+            {recipe.name.en && <p>{recipe.name.en}</p>}
+            {recipe.description && <p>{recipe.description}</p>}
+            {recipe.prepTime !== null && recipe.cookTime !== null && <p>{recipe.prepTime + recipe.cookTime} min · {recipe.servings} servings</p>}
+            {!!recipe.matchedFoods?.length && <p>Includes {recipe.matchedFoods.join(", ")}</p>}
+            <Button size="sm" onClick={() => setSelected(recipe)} aria-label={`View recipe for ${recipe.name.vi}`}>View recipe</Button>
           </article>
         ))}
       </div>
-
-      <RecipeDetailModal
-        recipe={selectedRecipe}
-        isOpen={selectedRecipe !== null}
-        onClose={() => setSelectedRecipe(null)}
-        onLogMeal={handleLogRecipe}
-      />
+      {current && current.totalPages > 1 && (
+        <div className="dropzone-actions">
+          <Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
+          <span>Page {page} of {current.totalPages}</span>
+          <Button disabled={page >= current.totalPages} onClick={() => setPage(page + 1)}>Next</Button>
+        </div>
+      )}
+      {selected && <RecipeDetailModal key={selected.id} recipe={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }

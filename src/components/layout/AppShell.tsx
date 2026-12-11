@@ -214,7 +214,8 @@ export function AppShell() {
           )}
 
           {activeView === "recipes" && (
-            <RecipesView onLogMealFromRecipe={openQuickLog} />
+            <RecipesView key={authUser?.id ?? "guest"} signedIn={!!authUser}
+              onEditPreferences={() => handleNavigate("profile")} onExpired={handleExpired} />
           )}
 
           {activeView === "profile" && authUser && activeSettings && (

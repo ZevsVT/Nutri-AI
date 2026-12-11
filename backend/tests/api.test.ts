@@ -11,6 +11,10 @@ import {
 } from "../src/modules/api/api.service.js";
 import { OpenAiNutritionChat } from "../src/integrations/ai/openai-nutrition-chat.js";
 import { weeklyGoalComparisons } from "../src/modules/nutrition/goal-comparisons.js";
+import {
+  rankVietnameseRecipes,
+  type RecipeDto,
+} from "../src/modules/nutrition/recipe-recommendations.js";
 
 function config(): AppConfig {
   return loadConfig({
@@ -241,6 +245,110 @@ test("meal explanations enforce ownership and confirmation before using AI", asy
     await app.close();
   }
 });
+
+test("Vietnamese recommendations apply diet and aliases before ranking preferred foods", () => {
+  const recipe = (
+    id: string,
+    ingredient: string,
+    keywords: string[],
+    dietTags = ["vegan"],
+  ): RecipeDto => ({
+    id,
+    name: { vi: id, en: null },
+    description: null,
+    cuisine: "Vietnamese",
+    servings: 2,
+    prepTime: 5,
+    cookTime: 5,
+    difficulty: "EASY",
+    dietTags,
+    mealTypes: ["LUNCH"],
+    instructions: ["Assemble."],
+    ingredients: [{ name: ingredient, quantity: 100, unit: "g", keywords }],
+    nutrition: null,
+  });
+  const choices = [
+    recipe("ordinary", "Rice", ["gạo"]),
+    recipe("preferred", "Pumpkin", ["bí đỏ"]),
+    recipe("excluded", "Firm tofu", ["đậu nành"]),
+    recipe("incompatible", "Eggs", ["trứng"], ["vegetarian"]),
+  ];
+  const recommendations = rankVietnameseRecipes(choices, {
+    timeZone: "UTC",
+    dietaryPreference: "Ăn thuần chay",
+    foodPreferences: ["BI DO"],
+    foodExclusions: ["dau nanh"],
+  });
+  assert.deepEqual(
+    recommendations.map(({ id }) => id),
+    ["preferred", "ordinary"],
+  );
+  assert.deepEqual(recommendations[0]?.matchedFoods, ["BI DO"]);
+});
+
+test(
+  "PostgreSQL publishes the Vietnamese recipes and recommendations are account-scoped",
+  {
+    skip: !process.env.DATABASE_URL && "DATABASE_URL is not configured",
+  },
+  async () => {
+    const prisma = new PrismaClient();
+    const owner = randomUUID();
+    const other = randomUUID();
+    const service = new PrismaBusinessApiService(prisma);
+    const app = await buildApp({
+      config: config(),
+      businessApiService: service,
+    });
+    try {
+      await prisma.user.createMany({
+        data: [owner, other].map((id) => ({ id, email: `${id}@test.local` })),
+      });
+      const browse = await app.inject({
+        url: "/api/v1/recipes?cuisine=Vietnamese",
+      });
+      assert.equal(browse.statusCode, 200, browse.body);
+      assert.ok(browse.json().data.length >= 6);
+      const tofu = browse
+        .json()
+        .data.find(
+          (item: { name: { vi: string } }) =>
+            item.name.vi === "Gỏi cuốn đậu hũ",
+        );
+      assert.ok(tofu.ingredients.length > 0);
+      assert.ok(tofu.instructions.length > 0);
+      assert.equal(tofu.nutrition, null);
+      const url = "/api/v1/recipes/recommendations";
+      assert.equal((await app.inject({ url })).statusCode, 401);
+      await service.updateNutritionSettings(owner, {
+        preferences: {
+          timeZone: "UTC",
+          dietaryPreference: "vegan",
+          foodPreferences: ["bí đỏ"],
+          foodExclusions: ["soy"],
+        },
+      });
+      const own = await app.inject({ url, headers: user(owner) });
+      assert.equal(own.statusCode, 200, own.body);
+      const names = own
+        .json()
+        .data.map((item: { name: { vi: string } }) => item.name.vi);
+      assert.equal(names[0], "Canh bí đỏ đậu xanh");
+      assert.ok(!names.includes("Gỏi cuốn đậu hũ"));
+      const isolated = await app.inject({ url, headers: user(other) });
+      assert.equal(isolated.statusCode, 200, isolated.body);
+      assert.ok(
+        isolated
+          .json()
+          .data.some((item: { id: string }) => item.id === tofu.id),
+      );
+    } finally {
+      await app.close();
+      await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });
+      await prisma.$disconnect();
+    }
+  },
+);
 
 test("business endpoints enforce authentication and standard validation", async () => {
   const app = await buildApp({ config: config() });

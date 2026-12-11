@@ -4,7 +4,10 @@ import {
   createAuthenticate,
   createAuthorize,
 } from "../common/middleware/auth.js";
-import { validateRequest } from "../common/middleware/request-validation.js";
+import {
+  paginationSchema,
+  validateRequest,
+} from "../common/middleware/request-validation.js";
 import type { SystemController } from "../modules/system/system.controller.js";
 import type { ApiController } from "../modules/api/api.controller.js";
 import type { StorageController } from "../modules/storage/storage.controller.js";
@@ -340,6 +343,11 @@ export async function registerRoutes(
     `${API_PREFIX}/recipes`,
     { ...validate("query", recipesSchema) },
     handler(apiController.listRecipes),
+  );
+  app.get(
+    `${API_PREFIX}/recipes/recommendations`,
+    { ...privateRoute, ...validate("query", paginationSchema) },
+    handler(apiController.recommendRecipes),
   );
   app.post(
     `${API_PREFIX}/water`,

@@ -209,6 +209,20 @@ export class ApiController {
       meta: pageMeta(request.query.page, request.query.pageSize, result.total),
     });
   };
+  recommendRecipes = async (
+    request: Request<unknown, { page: number; pageSize: number }>,
+    reply: FastifyReply,
+  ) => {
+    const { page, pageSize } = request.query;
+    const result = await this.service.recommendRecipes(request.user!.id, {
+      page,
+      pageSize,
+    });
+    return reply.send({
+      ...successResponse(result.data),
+      meta: pageMeta(page, pageSize, result.total),
+    });
+  };
   createWater = async (request: Request<WaterBody>, reply: FastifyReply) =>
     reply
       .code(201)

@@ -52,6 +52,7 @@ request ID and server logs for diagnosis.
 | `GET /nutrition/weekly?ending=&timeZone=` | Required | Seven local calendar days of nutrition insights |
 | `POST /ai/chat` | Required | Grounded assistant response from server context |
 | `GET /recipes` | Public | Published recipe browsing |
+| `GET /recipes/recommendations` | Required | Published Vietnamese recipes ranked for the account |
 | `POST/GET /water` | Required | Create and list water logs |
 | `GET /habits/daily?date=&timeZone=` | Required | Daily hydration total and logged plant foods |
 | `POST /habits/plants` | Required | Log one plant food for a calendar day |
@@ -169,6 +170,14 @@ With `AI_PROVIDER=openai`, `AI_CHAT_MODEL` selects the text model. Requests send
 the conversation and aggregate evidence with response storage disabled. Meal
 names, notes, photos, and account identifiers are excluded from the evidence.
 An unavailable provider returns the verified diary summary.
+
+The Vietnam recipe catalog includes servings, ingredient quantities,
+preparation steps, and diet tags. Recommendations screen for vegan,
+vegetarian, and pescatarian dietary styles and match food exclusions against
+ingredient names and curated aliases. Preferred ingredient matches rank
+first. These matches use listed ingredients, so packaging and substitutions
+still need to be checked for allergens. Recipes without reviewed nutrition
+return `nutrition: null`.
 
 Weekly insights accept the last date of a seven-day period as
 `ending=YYYY-MM-DD` and the same optional `timeZone`. The response includes

@@ -4,6 +4,24 @@ import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("recipe detail uses catalog ingredients and leaves unknown nutrition visible", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  try {
+    const { RecipeDetailModal } = await vite.ssrLoadModule("/src/components/recipes/RecipeDetailModal.tsx");
+    const html = renderToStaticMarkup(React.createElement(RecipeDetailModal, {
+      recipe: { name: { vi: "Cháo nấm", en: "Mushroom porridge" }, servings: 2,
+        ingredients: [{ name: "Shiitake mushrooms", quantity: 150, unit: "g" }],
+        instructions: ["Simmer until tender."], nutrition: null },
+      onClose() {},
+    }));
+    assert.match(html, /Cháo nấm/);
+    assert.match(html, /Shiitake mushrooms.*150 g/);
+    assert.match(html, /Nutrition data is unavailable/);
+  } finally {
+    await vite.close();
+  }
+});
+
 test("nutrition chat sends bounded history and uses authenticated server evidence", async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
   const originalFetch = globalThis.fetch;
