@@ -118,10 +118,17 @@ test("meal CRUD is user-scoped and list responses are paginated", async () => {
       method: "PATCH",
       url: `/api/v1/meals/${mealId}`,
       headers: user("user-a"),
-      payload: { name: "Lunch" },
+      payload: {
+        name: "Breakfast",
+        mealType: "BREAKFAST",
+        capturedAt: "2026-08-24T05:00:00.000Z",
+      },
     });
     assert.equal(update.statusCode, 200);
-    assert.equal(update.json().data.name, "Lunch");
+    assert.equal(update.json().data.name, "Breakfast");
+    assert.equal(update.json().data.mealType, "BREAKFAST");
+    assert.equal(update.json().data.capturedAt, "2026-08-24T05:00:00.000Z");
+    assert.equal(update.json().data.items[0].displayName, "Demo meal");
     const deleted = await app.inject({
       method: "DELETE",
       url: `/api/v1/meals/${mealId}`,

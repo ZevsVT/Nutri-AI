@@ -64,9 +64,11 @@ The web diary uses authenticated `GET /api/v1/meals` with server-side
 pagination and optional meal type, status, and date filters. Its date picker
 uses the browser's local day and sends inclusive ISO `from` and `to`
 boundaries. After a save the diary can read the existing meal by its returned
-ID. `PATCH /api/v1/meals/:id` accepts name and notes, and accepts date or
-meal type while the meal is unconfirmed. `DELETE` soft-deletes the entry
-and applies private image retention when an image is attached.
+ID. `PATCH /api/v1/meals/:id` accepts name, notes, date, and meal type.
+Changing the date moves the meal and its existing nutrition snapshots to
+the corresponding diary day. The diary reads attached photos through the
+authenticated storage endpoint. `DELETE` soft-deletes the entry and
+applies private image retention when an image is attached.
 
 ## Confirmation semantics
 

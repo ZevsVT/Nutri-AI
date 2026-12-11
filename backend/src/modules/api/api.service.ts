@@ -455,7 +455,10 @@ export class InMemoryBusinessApiService implements BusinessApiService {
         (!input.mealType || meal.mealType === input.mealType) &&
         (!input.status || meal.status === input.status),
     );
-    rows.sort((a, b) => b.capturedAt.localeCompare(a.capturedAt));
+    rows.sort(
+      (a, b) =>
+        b.capturedAt.localeCompare(a.capturedAt) || b.id.localeCompare(a.id),
+    );
     return {
       data: pageOf(
         rows.map((meal) => this.publicMeal(meal)),
@@ -482,11 +485,6 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     },
   ) {
     const meal = this.findMeal(userId, id);
-    if (meal.status === "CONFIRMED" && (input.mealType || input.capturedAt))
-      throw new AppError(
-        "INVALID_STATE",
-        "Confirmed meal nutrition cannot be changed",
-      );
     Object.assign(
       meal,
       input.name === undefined ? {} : { name: input.name },
@@ -985,7 +983,7 @@ export class PrismaBusinessApiService implements BusinessApiService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.meal.findMany({
         where,
-        orderBy: { capturedAt: "desc" },
+        orderBy: [{ capturedAt: "desc" }, { id: "desc" }],
         skip: (input.page - 1) * input.pageSize,
         take: input.pageSize,
         include: {
@@ -1038,29 +1036,12 @@ export class PrismaBusinessApiService implements BusinessApiService {
       mealType?: MealInput["mealType"];
     },
   ) {
-    const where = { id, userId, deletedAt: null };
-    const changesDateOrType = Boolean(input.mealType || input.capturedAt);
     const updated = await this.prisma.meal.updateMany({
-      where: {
-        ...where,
-        ...(changesDateOrType ? { status: { not: "CONFIRMED" } } : {}),
-      },
+      where: { id, userId, deletedAt: null },
       data: input,
     });
-    if (!updated.count) {
-      if (
-        changesDateOrType &&
-        (await this.prisma.meal.findFirst({
-          where: { ...where, status: "CONFIRMED" },
-          select: { id: true },
-        }))
-      )
-        throw new AppError(
-          "INVALID_STATE",
-          "Confirmed meal date and type cannot be changed",
-        );
+    if (!updated.count)
       throw new AppError("MEAL_NOT_FOUND", "Meal was not found");
-    }
     return this.getMeal(userId, id);
   }
 

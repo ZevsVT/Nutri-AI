@@ -1,4 +1,5 @@
 import { apiRequest } from "./apiClient";
+import { API_BASE_URL } from "./apiBaseUrl";
 
 export interface MealEntryInput {
   foodId: string;
@@ -96,4 +97,9 @@ export async function searchCatalog(query: string, signal: AbortSignal) {
 
 export async function readMeal(id: string, signal?: AbortSignal) {
   return (await apiRequest<SavedMeal>(`/meals/${id}`, { signal })).data;
+}
+
+export function mealPhotoUrl(reference: string | null) {
+  const id = /^storage:\/\/object\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.exec(reference ?? "")?.[1];
+  return id ? `${API_BASE_URL}/api/v1/storage/objects/${id}` : null;
 }
