@@ -5,7 +5,7 @@ import { nutritionValue } from "../../services/nutritionService";
 import type { SavedNutrition } from "../../services/mealService";
 
 interface MetricGridProps {
-  totals: Pick<SavedNutrition, "calories" | "protein" | "fiber"> & { water: number };
+  totals: Pick<SavedNutrition, "calories" | "protein" | "fiber"> & { water: number | null };
   goals: UserGoals;
 }
 
@@ -53,7 +53,7 @@ export function MetricGrid({ totals, goals }: MetricGridProps) {
   const calPercent = totals.calories === null ? null : getPercent(totals.calories, goals.calories);
   const proteinPercent = totals.protein === null ? null : getPercent(totals.protein, goals.protein);
   const fiberPercent = totals.fiber === null ? null : getPercent(totals.fiber, goals.fiber);
-  const waterPercent = getPercent(totals.water, goals.waterMl);
+  const waterPercent = totals.water === null ? null : getPercent(totals.water, goals.waterMl);
 
   return (
     <section className="metric-cards-grid" aria-label="Today's nutrition summary">
@@ -88,10 +88,10 @@ export function MetricGrid({ totals, goals }: MetricGridProps) {
         icon="water"
         type="water"
         label="Hydration"
-        value={`${(totals.water / 1000).toFixed(1)} L`}
+        value={totals.water === null ? "Unavailable" : `${(totals.water / 1000).toFixed(1)} L`}
         target={`${(goals.waterMl / 1000).toFixed(1)} L`}
         progress={waterPercent}
-        note={`${Math.max(0, Math.round((goals.waterMl - totals.water) / 250))} glasses to goal`}
+        note={totals.water === null ? "Water total unavailable" : `${Math.max(0, goals.waterMl - totals.water)} ml to goal`}
       />
     </section>
   );

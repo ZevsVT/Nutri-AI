@@ -27,7 +27,11 @@ import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
 import { calendarDayRange, calendarWeek } from "../nutrition/calendar-day.js";
-import type { WeeklyNutritionQuery } from "./api.schemas.js";
+import type {
+  PlantFoodBody,
+  WaterBody,
+  WeeklyNutritionQuery,
+} from "./api.schemas.js";
 import {
   rankFoods,
   searchTokens,
@@ -196,12 +200,21 @@ export interface BusinessApiService {
   }): Promise<{ data: Record<string, unknown>[]; total: number }>;
   createWater(
     userId: string,
-    input: { amountMl: number; loggedAt: Date },
+    input: WaterBody,
   ): Promise<Record<string, unknown>>;
   listWater(
     userId: string,
     input: { from?: Date; to?: Date; page: number; pageSize: number },
   ): Promise<{ data: Record<string, unknown>[]; total: number }>;
+  dailyHabits(
+    userId: string,
+    date: Date,
+    timeZone?: string,
+  ): Promise<{ waterMl: number; plants: string[] }>;
+  logPlantFood(
+    userId: string,
+    input: PlantFoodBody,
+  ): Promise<{ added: boolean }>;
   listInsights(
     userId: string,
     input: { page: number; pageSize: number },
@@ -384,8 +397,14 @@ export class InMemoryBusinessApiService implements BusinessApiService {
   private readonly meals: MemoryMeal[] = [];
   private readonly analyses: MemoryAnalysis[] = [];
   private readonly water: Array<
-    Record<string, unknown> & { userId: string; loggedAt: Date }
+    WaterBody & { id: string; userId: string; createdAt: Date }
   > = [];
+  private readonly plants: Array<{
+    userId: string;
+    day: string;
+    key: string;
+    name: string;
+  }> = [];
 
   async searchFoods({
     query,
@@ -641,18 +660,24 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     void input;
     return { data: [], total: 0 };
   }
-  async createWater(
-    userId: string,
-    input: { amountMl: number; loggedAt: Date },
-  ) {
+  async createWater(userId: string, input: WaterBody) {
+    const existing =
+      input.clientEntryId &&
+      this.water.find(
+        (row) =>
+          row.userId === userId && row.clientEntryId === input.clientEntryId,
+      );
+    if (existing) {
+      const { id, amountMl, loggedAt, createdAt } = existing;
+      return { id, amountMl, loggedAt, createdAt };
+    }
     const row = {
       id: randomUUID(),
-      userId,
       amountMl: input.amountMl,
-      loggedAt: input.loggedAt.toISOString(),
-      createdAt: new Date().toISOString(),
+      loggedAt: input.loggedAt,
+      createdAt: new Date(),
     };
-    this.water.push({ ...row, loggedAt: input.loggedAt });
+    this.water.push({ ...row, userId, clientEntryId: input.clientEntryId });
     return row;
   }
   async listWater(
@@ -666,9 +691,43 @@ export class InMemoryBusinessApiService implements BusinessApiService {
         (!input.to || row.loggedAt <= input.to),
     );
     return {
-      data: pageOf(rows, input.page, input.pageSize),
+      data: pageOf(rows, input.page, input.pageSize).map(
+        ({ id, amountMl, loggedAt, createdAt }) => ({
+          id,
+          amountMl,
+          loggedAt,
+          createdAt,
+        }),
+      ),
       total: rows.length,
     };
+  }
+  async dailyHabits(userId: string, date: Date, timeZone = "UTC") {
+    const { from, to } = calendarDayRange(date, timeZone);
+    const day = date.toISOString().slice(0, 10);
+    const waterMl = this.water
+      .filter(
+        (row) =>
+          row.userId === userId && row.loggedAt >= from && row.loggedAt < to,
+      )
+      .reduce((sum, row) => sum + row.amountMl, 0);
+    const plants = this.plants
+      .filter((row) => row.userId === userId && row.day === day)
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((row) => row.name);
+    return { waterMl, plants };
+  }
+  async logPlantFood(userId: string, { date, name }: PlantFoodBody) {
+    const day = date.toISOString().slice(0, 10);
+    const key = normalizeFoodText(name);
+    if (
+      this.plants.some(
+        (row) => row.userId === userId && row.day === day && row.key === key,
+      )
+    )
+      return { added: false };
+    this.plants.push({ userId, day, key, name });
+    return { added: true };
   }
   async listInsights(
     userId: string,
@@ -1414,13 +1473,22 @@ export class PrismaBusinessApiService implements BusinessApiService {
       total,
     };
   }
-  async createWater(
-    userId: string,
-    input: { amountMl: number; loggedAt: Date },
-  ) {
-    return this.prisma.waterLog.create({
-      data: { userId, amountMl: input.amountMl, loggedAt: input.loggedAt },
-      select: { id: true, amountMl: true, loggedAt: true, createdAt: true },
+  async createWater(userId: string, input: WaterBody) {
+    const data = { userId, ...input };
+    const select = {
+      id: true,
+      amountMl: true,
+      loggedAt: true,
+      createdAt: true,
+    };
+    if (!input.clientEntryId)
+      return this.prisma.waterLog.create({ data, select });
+    await this.prisma.waterLog.createMany({ data, skipDuplicates: true });
+    return this.prisma.waterLog.findUniqueOrThrow({
+      where: {
+        userId_clientEntryId: { userId, clientEntryId: input.clientEntryId },
+      },
+      select,
     });
   }
   async listWater(
@@ -1464,6 +1532,33 @@ export class PrismaBusinessApiService implements BusinessApiService {
       this.prisma.nutritionInsight.count({ where }),
     ]);
     return { data: rows, total };
+  }
+  async dailyHabits(userId: string, date: Date, timeZone = "UTC") {
+    const { from, to } = calendarDayRange(date, timeZone);
+    const day = new Date(date);
+    day.setUTCHours(0, 0, 0, 0);
+    const [water, plants] = await this.prisma.$transaction([
+      this.prisma.waterLog.aggregate({
+        where: { userId, loggedAt: { gte: from, lt: to } },
+        _sum: { amountMl: true },
+      }),
+      this.prisma.plantFoodLog.findMany({
+        where: { userId, day },
+        orderBy: { foodKey: "asc" },
+        select: { name: true },
+      }),
+    ]);
+    return {
+      waterMl: water._sum.amountMl ?? 0,
+      plants: plants.map((plant) => plant.name),
+    };
+  }
+  async logPlantFood(userId: string, { date, name }: PlantFoodBody) {
+    const result = await this.prisma.plantFoodLog.createMany({
+      data: { userId, day: date, name, foodKey: normalizeFoodText(name) },
+      skipDuplicates: true,
+    });
+    return { added: result.count === 1 };
   }
   async scanBarcode(_userId: string, barcode: string) {
     return new BarcodeService(this.barcodeProvider).scan(barcode);

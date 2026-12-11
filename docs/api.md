@@ -52,6 +52,8 @@ request ID and server logs for diagnosis.
 | `POST /ai/chat` | Required | Grounded assistant response from server context |
 | `GET /recipes` | Public | Published recipe browsing |
 | `POST/GET /water` | Required | Create and list water logs |
+| `GET /habits/daily?date=&timeZone=` | Required | Daily hydration total and logged plant foods |
+| `POST /habits/plants` | Required | Log one plant food for a calendar day |
 | `GET /insights` | Required | User-owned transparent nutrition insights |
 | `POST /barcode/scan` | Required | Exact local GTIN lookup with canonical food, package and nutrition provenance |
 | `POST /storage/uploads` | Required | Validate and store one private JPEG, PNG, or WebP image |
@@ -155,6 +157,12 @@ Weekly insights accept the last date of a seven-day period as
 the period, totals, meal count, and seven chronological `days` with their
 dates, totals, and meal counts. An empty day has zero meals and zero totals.
 The `from` and `to` form continues to return a range summary and its meals.
+
+Water logs accept `amountMl`, `loggedAt`, and an optional UUID
+`clientEntryId`. Repeating that ID for the same account returns the original
+entry. Daily habits add up water within the requested local day. A plant food
+log accepts `date` and `name` and returns `added: false` when the same
+normalized name is already logged for that account and date.
 
 Unknown nutrients remain null in food and snapshot responses. Meal totals and
 daily/weekly totals are null for a nutrient when an included item lacks it;

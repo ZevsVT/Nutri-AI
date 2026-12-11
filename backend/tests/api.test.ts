@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { PrismaClient } from "@prisma/client";
 import { buildApp } from "../src/app/app.js";
 import { loadConfig, type AppConfig } from "../src/config/env.js";
+import { PrismaBusinessApiService } from "../src/modules/api/api.service.js";
 
 function config(): AppConfig {
   return loadConfig({
@@ -315,3 +318,112 @@ test("weekly nutrition breaks confirmed meals into seven local calendar days", a
     await app.close();
   }
 });
+
+const habitsUrl = (day: string) =>
+  `/api/v1/habits/daily?date=${day}&timeZone=Asia%2FHo_Chi_Minh`;
+
+async function verifyHabitLogging(
+  app: FastifyInstance,
+  owner: string,
+  other: string,
+) {
+  const day = "2026-08-25";
+  const headers = user(owner);
+  const clientEntryId = randomUUID();
+  const postWater = (amountMl: number, loggedAt: string, key?: string) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/water",
+      headers,
+      payload: { amountMl, loggedAt, clientEntryId: key },
+    });
+  assert.equal((await app.inject({ url: habitsUrl(day) })).statusCode, 401);
+  const [record, retry] = await Promise.all([
+    postWater(250, "2026-08-24T17:00:00Z", clientEntryId),
+    postWater(250, "2026-08-24T17:00:00Z", clientEntryId),
+  ]);
+  assert.equal(record.statusCode, 201, record.body);
+  assert.equal(retry.statusCode, 201, retry.body);
+  assert.equal(record.json().data.id, retry.json().data.id);
+  assert.equal((await postWater(500, "2026-08-25T16:59:59Z")).statusCode, 201);
+  assert.equal((await postWater(200, "2026-08-25T17:00:00Z")).statusCode, 201);
+  assert.equal((await postWater(-5, "2026-08-25T00:00:00Z")).statusCode, 400);
+  const plant = (name: string, date = day) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/habits/plants",
+      headers,
+      payload: { date, name },
+    });
+  assert.equal((await plant("Rau má")).json().data.added, true);
+  assert.equal((await plant(" RAU  MA ")).json().data.added, false);
+  assert.equal((await plant("Rau má", "2026-08-26")).json().data.added, true);
+  assert.equal((await plant("123")).statusCode, 400);
+  assert.deepEqual(
+    (await app.inject({ url: habitsUrl(day), headers })).json().data,
+    { waterMl: 750, plants: ["Rau má"] },
+  );
+  assert.deepEqual(
+    (await app.inject({ url: habitsUrl("2026-08-26"), headers })).json().data,
+    { waterMl: 200, plants: ["Rau má"] },
+  );
+  assert.deepEqual(
+    (await app.inject({ url: habitsUrl(day), headers: user(other) })).json()
+      .data,
+    { waterMl: 0, plants: [] },
+  );
+}
+
+test("water and plant habits handle retries, time boundaries, and account ownership", async () => {
+  const app = await buildApp({ config: config() });
+  try {
+    await verifyHabitLogging(app, "habit-owner", "habit-other");
+  } finally {
+    await app.close();
+  }
+});
+
+test(
+  "PostgreSQL persists habit logs across API instances",
+  {
+    skip: !process.env.DATABASE_URL && "DATABASE_URL is not configured",
+  },
+  async () => {
+    const prisma = new PrismaClient();
+    const owner = randomUUID();
+    const other = randomUUID();
+    const open = () =>
+      buildApp({
+        config: config(),
+        businessApiService: new PrismaBusinessApiService(prisma),
+      });
+    try {
+      await prisma.user.createMany({
+        data: [owner, other].map((id) => ({ id, email: `${id}@test.local` })),
+      });
+      const first = await open();
+      try {
+        await verifyHabitLogging(first, owner, other);
+      } finally {
+        await first.close();
+      }
+      const second = await open();
+      try {
+        const result = await second.inject({
+          url: habitsUrl("2026-08-25"),
+          headers: user(owner),
+        });
+        assert.equal(result.statusCode, 200, result.body);
+        assert.deepEqual(result.json().data, {
+          waterMl: 750,
+          plants: ["Rau má"],
+        });
+      } finally {
+        await second.close();
+      }
+    } finally {
+      await prisma.user.deleteMany({ where: { id: { in: [owner, other] } } });
+      await prisma.$disconnect();
+    }
+  },
+);
