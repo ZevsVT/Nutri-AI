@@ -168,7 +168,7 @@ export function AppShell() {
           )}
 
           {activeView === "analyze" && authUser && (
-            <AnalyzeView onOpenManual={openQuickLog} onMealSaved={handleSavedMeal} />
+            <AnalyzeView onOpenManual={openQuickLog} onMealSaved={handleSavedMeal} onExpired={handleExpired} />
           )}
 
           {activeView === "diary" && authUser && activeSettings &&

@@ -1,6 +1,6 @@
 import type { SavedNutrition } from "../../services/mealService";
 
-const nutrients = [
+export const nutrients = [
   ["calories", "Energy", "kcal"],
   ["protein", "Protein", "g"],
   ["carbohydrates", "Carbohydrates", "g"],

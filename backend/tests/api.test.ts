@@ -181,6 +181,66 @@ test(
   },
 );
 
+test("meal explanations enforce ownership and confirmation before using AI", async () => {
+  const requests: object[] = [];
+  const businessApiService = new InMemoryBusinessApiService(
+    undefined,
+    undefined,
+    {
+      async answer(context) {
+        requests.push(context);
+        return "This meal uses confirmed portions.";
+      },
+    },
+  );
+  const app = await buildApp({ config: config(), businessApiService });
+  try {
+    const headers = user("meal-owner");
+    const mealId = await createMeal(app, "meal-owner");
+    const url = `/api/v1/meals/${mealId}/explanation`;
+    assert.equal((await app.inject({ method: "POST", url })).statusCode, 401);
+    assert.equal(
+      (await app.inject({ method: "POST", url, headers: user("meal-other") }))
+        .statusCode,
+      404,
+    );
+    const draft = await businessApiService.createAnalysis("meal-owner", {
+      inputType: "TEXT",
+      inputReference: "draft",
+    });
+    assert.equal(
+      (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/meals/${draft.mealId}/explanation`,
+          headers,
+        })
+      ).statusCode,
+      409,
+    );
+    assert.equal(requests.length, 0);
+    const response = await app.inject({ method: "POST", url, headers });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.json().data.mode, "ai");
+    assert.equal(response.json().data.evidence.mealId, mealId);
+    assert.deepEqual(requests, [
+      {
+        totals: response.json().data.evidence.totals,
+        missing: [],
+        itemCount: 1,
+        largestContributions: [],
+      },
+    ]);
+    await businessApiService.deleteMeal("meal-owner", mealId);
+    assert.equal(
+      (await app.inject({ method: "POST", url, headers })).statusCode,
+      404,
+    );
+  } finally {
+    await app.close();
+  }
+});
+
 test("business endpoints enforce authentication and standard validation", async () => {
   const app = await buildApp({ config: config() });
   try {

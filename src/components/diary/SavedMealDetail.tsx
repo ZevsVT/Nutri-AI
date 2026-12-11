@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError } from "../../services/apiClient";
 import { deleteMeal, localDateTime, mealPhotoUrl, mealTypes, updateMeal, type SavedMeal } from "../../services/mealService";
 import { NutritionSummary } from "../common/NutritionSummary";
+import { MealExplanation } from "../common/MealExplanation";
 import { Button } from "../common/Button";
 import { Modal } from "../common/Modal";
 
@@ -68,6 +69,7 @@ export function SavedMealDetail({ meal, timeZone, onClose, onUpdated, onDeleted,
           </li>
         ))}
       </ul>
+      {confirmed && <MealExplanation key={meal.id} meal={meal} onExpired={onExpired} />}
       <form onSubmit={(event) => { event.preventDefault(); save(); }}>
         <fieldset disabled={busy || confirmDelete} style={{ border: 0, padding: 0 }}>
           <label className="form-label">Name<input className="form-input" value={name} required maxLength={160} onChange={(e) => setName(e.target.value)} /></label>

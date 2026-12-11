@@ -98,6 +98,15 @@ export class ApiController {
         await this.service.getMeal(request.user!.id, request.params.id),
       ),
     );
+  explainMeal = async (
+    request: Request<unknown, unknown, Params>,
+    reply: FastifyReply,
+  ) =>
+    reply.send(
+      successResponse(
+        await this.service.explainMeal(request.user!.id, request.params.id),
+      ),
+    );
   updateMeal = async (
     request: Request<UpdateMealBody, unknown, Params>,
     reply: FastifyReply,

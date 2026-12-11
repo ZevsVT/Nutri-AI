@@ -92,6 +92,21 @@ export async function readMeal(id: string, signal?: AbortSignal) {
   return (await apiRequest<SavedMeal>(`/meals/${id}`, { signal })).data;
 }
 
+export interface SavedMealExplanation {
+  mode: "ai" | "snapshot";
+  overview: string;
+  evidence: {
+    mealId: string;
+    totals: SavedNutrition;
+    missing: Array<keyof SavedNutrition>;
+    contributors: Array<{ nutrient: keyof SavedNutrition; itemId: string; value: number }>;
+  };
+}
+
+export async function explainMeal(id: string, signal: AbortSignal) {
+  return (await apiRequest<SavedMealExplanation>(`/meals/${encodeURIComponent(id)}/explanation`, { method: "POST", signal })).data;
+}
+
 export function mealPhotoUrl(reference: string | null) {
   const id = /^storage:\/\/object\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.exec(reference ?? "")?.[1];
   return id ? `${API_BASE_URL}/api/v1/storage/objects/${id}` : null;

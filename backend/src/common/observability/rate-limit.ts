@@ -22,6 +22,7 @@ export function rateLimitCategory(url: string): RateLimitCategory | "general" {
   if (
     path === "/api/v1/meal-analysis" ||
     path === "/api/v1/ai/chat" ||
+    /^\/api\/v1\/meals\/[^/]+\/explanation$/.test(path) ||
     path === "/api/v1/barcode/scan"
   )
     return "expensive";
