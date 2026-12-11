@@ -82,6 +82,21 @@ test("API metadata reports photo support when the application enables it", async
   }
 });
 
+test("API documentation serves its static assets", async () => {
+  const app = await buildApp({ config: testConfig() });
+  try {
+    const page = await app.inject({ url: "/docs/" });
+    assert.equal(page.statusCode, 200);
+    assert.match(page.body, /swagger-ui\.css/);
+
+    const asset = await app.inject({ url: "/docs/static/swagger-ui.css" });
+    assert.equal(asset.statusCode, 200);
+    assert.match(asset.headers["content-type"] as string, /^text\/css/);
+  } finally {
+    await close(app);
+  }
+});
+
 test("Zod validation returns a safe standardized error", async () => {
   const app = await buildApp({ config: testConfig() });
   try {
