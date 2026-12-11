@@ -28,6 +28,7 @@ import type {
   NutritionChatTurn,
 } from "../../integrations/ai/openai-nutrition-chat.js";
 import { answerNutritionQuestion } from "../nutrition/nutrition-chat.js";
+import { explainConfirmedMeal } from "../nutrition/meal-explanation.js";
 import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
@@ -164,6 +165,10 @@ export interface BusinessApiService {
     },
   ): Promise<{ data: MealDto[]; total: number }>;
   getMeal(userId: string, id: string): Promise<MealDto>;
+  explainMeal(
+    userId: string,
+    id: string,
+  ): ReturnType<typeof explainConfirmedMeal>;
   updateMeal(
     userId: string,
     id: string,
@@ -581,6 +586,13 @@ export class InMemoryBusinessApiService implements BusinessApiService {
   async getMeal(userId: string, id: string) {
     const meal = this.findMeal(userId, id);
     return this.publicMeal(meal);
+  }
+
+  async explainMeal(userId: string, id: string) {
+    return explainConfirmedMeal(
+      await this.getMeal(userId, id),
+      this.chatProvider,
+    );
   }
 
   async updateMeal(
@@ -1173,6 +1185,13 @@ export class PrismaBusinessApiService implements BusinessApiService {
     });
     if (!meal) throw new AppError("MEAL_NOT_FOUND", "Meal was not found");
     return this.mealDto(meal);
+  }
+
+  async explainMeal(userId: string, id: string) {
+    return explainConfirmedMeal(
+      await this.getMeal(userId, id),
+      this.chatProvider,
+    );
   }
 
   async updateMeal(

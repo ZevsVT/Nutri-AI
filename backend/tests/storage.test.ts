@@ -273,6 +273,26 @@ test(
       assert.equal(moved.statusCode, 200, moved.body);
       assert.equal(moved.json().data.mealType, "DINNER");
       assert.equal(moved.json().data.items[0].provenance.version, "fixture");
+      const explanation = await app.inject({
+        method: "POST",
+        url: `${mealUrl}/explanation`,
+        headers: user(owner),
+      });
+      assert.equal(explanation.statusCode, 200, explanation.body);
+      assert.equal(explanation.json().data.mode, "snapshot");
+      assert.deepEqual(explanation.json().data.evidence.missing, [
+        "protein",
+        "carbohydrates",
+        "fat",
+        "fiber",
+      ]);
+      assert.deepEqual(explanation.json().data.evidence.contributors, [
+        {
+          nutrient: "calories",
+          itemId: moved.json().data.items[0].id,
+          value: 125,
+        },
+      ]);
       assert.equal((await totals(owner)).json().data.mealCount, 0);
       assert.equal(
         (await totals(owner, "2026-08-23")).json().data.totals.calories,

@@ -43,6 +43,7 @@ request ID and server logs for diagnosis.
 | `POST /meals` | Required | Create a confirmed manual meal |
 | `GET /meals` | Required | User diary with date/type/status filters |
 | `GET/PATCH/DELETE /meals/:id` | Required | Owned meal read, editable metadata, soft delete |
+| `POST /meals/:id/explanation` | Required | Explain the nutrition snapshots of an owned confirmed meal |
 | `POST /meal-analysis` | Required | Accept an image/input reference and create a pending job |
 | `GET /meal-analysis/:id` | Required | Poll `PENDING`, `PROCESSING`, `READY`, or `FAILED` |
 | `POST /meal-analysis/:id/confirm` | Required | Apply reviewed items and persist snapshots |
@@ -73,6 +74,13 @@ Changing the date moves the meal and its existing nutrition snapshots to
 the corresponding diary day. The diary reads attached photos through the
 authenticated storage endpoint. `DELETE` soft-deletes the entry and
 applies private image retention when an image is attached.
+
+Meal explanations identify the largest saved item contribution for each
+nutrient with complete data. Unknown totals remain unknown, and an unconfirmed
+meal returns `409`. If text AI is configured, it writes a short overview from
+the numeric totals, largest contributions, and item count. The evidence
+always comes from saved snapshots. The API returns a snapshot explanation
+when AI is unavailable.
 
 ## Confirmation semantics
 

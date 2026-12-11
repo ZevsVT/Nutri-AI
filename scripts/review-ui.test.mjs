@@ -97,6 +97,7 @@ test("saved diary entries use authenticated storage URLs and editable dates", as
     assert.match(html, /Date and time/);
     assert.match(html, /Meal type/);
     assert.match(html, /alt="Photo of Saved lunch"/);
+    assert.match(html, /Explain this meal/);
   } finally {
     await vite.close();
   }

@@ -271,6 +271,11 @@ export async function registerRoutes(
     { ...privateRoute, ...validate("params", idParamsSchema) },
     handler(apiController.getMeal),
   );
+  app.post(
+    `${API_PREFIX}/meals/:id/explanation`,
+    { ...privateRoute, ...validate("params", idParamsSchema) },
+    handler(apiController.explainMeal),
+  );
   app.patch(
     `${API_PREFIX}/meals/:id`,
     {

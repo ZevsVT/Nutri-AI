@@ -17,9 +17,11 @@ import type { MealEntryInput, SavedMeal } from "../../services/mealService";
 export function AnalyzeView({
   onOpenManual,
   onMealSaved,
+  onExpired,
 }: {
   onOpenManual: () => void;
   onMealSaved: (meal: SavedMeal) => void;
+  onExpired: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -127,7 +129,7 @@ export function AnalyzeView({
           <Button onClick={reset}>Cancel</Button>
         </>
       ) : saved ? (
-        <ResultState meal={saved} onReset={reset} />
+        <ResultState meal={saved} onReset={reset} onExpired={onExpired} />
       ) : analysis ? (
         <ReviewState key={analysis.analysisId} predictions={analysis.predictions}
           onConfirm={confirm} onCancel={reset} />
