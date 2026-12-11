@@ -9,6 +9,7 @@ import type {
   FoodSearchQuery,
   ListMealsQuery,
   UpdateMealBody,
+  WeeklyNutritionQuery,
 } from "./api.schemas.js";
 
 type Params = { id: string };
@@ -160,16 +161,12 @@ export class ApiController {
       ),
     );
   weeklyNutrition = async (
-    request: Request<unknown, { from: Date; to: Date }>,
+    request: Request<unknown, WeeklyNutritionQuery>,
     reply: FastifyReply,
   ) =>
     reply.send(
       successResponse(
-        await this.service.weeklyNutrition(
-          request.user!.id,
-          request.query.from,
-          request.query.to,
-        ),
+        await this.service.weeklyNutrition(request.user!.id, request.query),
       ),
     );
   chat = async (request: Request<{ message: string }>, reply: FastifyReply) =>

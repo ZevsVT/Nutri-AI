@@ -732,6 +732,30 @@
   margin-bottom: var(--space-6);
 }
 
+.weekly-nutrition-days {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  padding: 0;
+}
+
+.weekly-nutrition-days li {
+  display: grid;
+  grid-template-columns: minmax(5rem, max-content) minmax(1rem, 1fr) max-content;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.weekly-nutrition-days meter {
+  width: 100%;
+  accent-color: var(--brand-primary);
+}
+
+.weekly-nutrition-days strong {
+  grid-column: 3;
+  text-align: end;
+}
+
 .balance-score-card {
   background: linear-gradient(135deg, #e5f2e8 0%, #edf6ef 100%);
   border: 1px solid #cce2d1;

@@ -278,6 +278,14 @@ test(
         (await totals(owner, "2026-08-23")).json().data.totals.calories,
         125,
       );
+      const weekly = await app.inject({
+        url: "/api/v1/nutrition/weekly?ending=2026-08-23&timeZone=Asia%2FHo_Chi_Minh",
+        headers: user(owner),
+      });
+      assert.equal(weekly.statusCode, 200, weekly.body);
+      assert.equal(weekly.json().data.days[5].mealCount, 0);
+      assert.equal(weekly.json().data.days[6].totals.calories, 125);
+      assert.equal(weekly.json().data.days[6].totals.protein, null);
       assert.equal(
         (
           await app.inject({

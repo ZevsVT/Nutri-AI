@@ -26,7 +26,8 @@ import type { MealVisionProvider } from "../../integrations/ai/openai-vision.js"
 import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
-import { calendarDayRange } from "../nutrition/calendar-day.js";
+import { calendarDayRange, calendarWeek } from "../nutrition/calendar-day.js";
+import type { WeeklyNutritionQuery } from "./api.schemas.js";
 import {
   rankFoods,
   searchTokens,
@@ -181,8 +182,7 @@ export interface BusinessApiService {
   ): Promise<NutritionSummary>;
   weeklyNutrition(
     userId: string,
-    from: Date,
-    to: Date,
+    query: WeeklyNutritionQuery,
   ): Promise<Record<string, unknown>>;
   chat(
     userId: string,
@@ -259,6 +259,29 @@ function nutritionSummary(
     ),
     mealCount: meals.length,
     meals,
+  };
+}
+
+async function weeklySummary(
+  query: WeeklyNutritionQuery,
+  aggregate: (
+    from: Date,
+    to: Date,
+  ) => Promise<NutritionSummary> | NutritionSummary,
+) {
+  if (!("ending" in query)) return aggregate(query.from, query.to);
+  const days = calendarWeek(query.ending, query.timeZone);
+  const { meals, ...summary } = await aggregate(days[0]!.from, days.at(-1)!.to);
+  return {
+    ...summary,
+    days: days.map(({ date, from, to }) => {
+      const dayMeals = meals.filter((meal) => {
+        const capturedAt = new Date(meal.capturedAt);
+        return capturedAt >= from && capturedAt < to;
+      });
+      const { totals, mealCount } = nutritionSummary(dayMeals, from, to);
+      return { date, totals, mealCount };
+    }),
   };
 }
 
@@ -577,6 +600,14 @@ export class InMemoryBusinessApiService implements BusinessApiService {
 
   async dailyNutrition(userId: string, date: Date, timeZone = "UTC") {
     const { from, to } = calendarDayRange(date, timeZone);
+    return this.aggregateNutrition(userId, from, to);
+  }
+  async weeklyNutrition(userId: string, query: WeeklyNutritionQuery) {
+    return weeklySummary(query, (from, to) =>
+      this.aggregateNutrition(userId, from, to),
+    );
+  }
+  private aggregateNutrition(userId: string, from: Date, to: Date) {
     const meals = this.meals.filter(
       (meal) =>
         meal.userId === userId &&
@@ -593,17 +624,6 @@ export class InMemoryBusinessApiService implements BusinessApiService {
       from,
       to,
     );
-  }
-  async weeklyNutrition(userId: string, from: Date, to: Date) {
-    const meals = this.meals.filter(
-      (meal) =>
-        meal.userId === userId &&
-        !meal.deleted &&
-        meal.status === "CONFIRMED" &&
-        new Date(meal.capturedAt) >= from &&
-        new Date(meal.capturedAt) <= to,
-    );
-    return this.summary(meals);
   }
   async chat(userId: string, message: string) {
     const summary = await this.dailyNutrition(userId, new Date());
@@ -728,20 +748,6 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     void userId;
     void corrections;
     return publicAnalysis;
-  }
-  private summary(meals: MemoryMeal[]) {
-    return {
-      period: {
-        from: meals.at(-1)?.capturedAt ?? null,
-        to: meals[0]?.capturedAt ?? null,
-      },
-      totals: meals.reduce(
-        (sum, meal) => addTotals(sum, meal.totals),
-        emptyTotals(),
-      ),
-      mealCount: meals.length,
-      meals: meals.map((meal) => this.publicMeal(meal)),
-    };
   }
 }
 
@@ -1353,8 +1359,10 @@ export class PrismaBusinessApiService implements BusinessApiService {
     const { from, to } = calendarDayRange(date, timeZone);
     return this.aggregateNutrition(userId, from, to);
   }
-  async weeklyNutrition(userId: string, from: Date, to: Date) {
-    return this.aggregateNutrition(userId, from, to);
+  async weeklyNutrition(userId: string, query: WeeklyNutritionQuery) {
+    return weeklySummary(query, (from, to) =>
+      this.aggregateNutrition(userId, from, to),
+    );
   }
   async chat(userId: string, message: string) {
     const summary = await this.dailyNutrition(userId, new Date());
