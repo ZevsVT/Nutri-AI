@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "../../icons";
 import type { View } from "../../types";
-import { searchFoods, recipes } from "../../data";
+import { searchFoods } from "../../data";
+import { listVietnameseRecipes, type CatalogRecipe } from "../../services/recipeService";
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -31,6 +32,18 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [recipes, setRecipes] = useState<CatalogRecipe[]>([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const request = new AbortController();
+    listVietnameseRecipes(false, 1, request.signal).then(({ data }) => {
+      if (!request.signal.aborted) setRecipes(data);
+    }).catch(() => {
+      if (!request.signal.aborted) setRecipes([]);
+    });
+    return () => request.abort();
+  }, [isOpen]);
 
   const baseItems: CommandItem[] = [
     {
@@ -94,7 +107,7 @@ export function CommandPalette({
     {
       id: "nav-recipes",
       title: "Browse Recipes",
-      subtitle: "High-protein, quick, and balanced meal ideas",
+      subtitle: "Published Vietnamese recipes",
       category: "Navigation",
       icon: "recipe",
       action: () => onNavigate("recipes"),
@@ -125,8 +138,8 @@ export function CommandPalette({
   // Dynamic recipe items
   const recipeItems: CommandItem[] = recipes.map((recipe) => ({
     id: `recipe-${recipe.id}`,
-    title: recipe.title,
-    subtitle: `${recipe.tag} · ${recipe.time} · ${recipe.protein} protein`,
+    title: recipe.name.vi,
+    subtitle: recipe.name.en ?? "Vietnamese recipe",
     category: "Recipe",
     icon: "recipe",
     action: () => onNavigate("recipes"),
@@ -155,10 +168,10 @@ export function CommandPalette({
       } else if (isOpen) {
         if (e.key === "Escape") {
           onClose();
-        } else if (e.key === "ArrowDown") {
+        } else if (e.key === "ArrowDown" && filteredItems.length > 0) {
           e.preventDefault();
           setSelectedIndex((prev) => (prev + 1) % filteredItems.length);
-        } else if (e.key === "ArrowUp") {
+        } else if (e.key === "ArrowUp" && filteredItems.length > 0) {
           e.preventDefault();
           setSelectedIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length);
         } else if (e.key === "Enter" && filteredItems[selectedIndex]) {

@@ -33,6 +33,11 @@ import {
   nutritionTargets,
   weeklyGoalComparisons,
 } from "../nutrition/goal-comparisons.js";
+import {
+  rankVietnameseRecipes,
+  recipeDetails,
+  recipeDto,
+} from "../nutrition/recipe-recommendations.js";
 import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { activeFoodWhere } from "../foods/food.repository.js";
 import { portionEvidenceSchema } from "../meals/portion-estimation.js";
@@ -214,6 +219,10 @@ export interface BusinessApiService {
     page: number;
     pageSize: number;
   }): Promise<{ data: Record<string, unknown>[]; total: number }>;
+  recommendRecipes(
+    userId: string,
+    input: { page: number; pageSize: number },
+  ): Promise<{ data: Record<string, unknown>[]; total: number }>;
   createWater(
     userId: string,
     input: WaterBody,
@@ -751,6 +760,9 @@ export class InMemoryBusinessApiService implements BusinessApiService {
     pageSize: number;
   }) {
     void input;
+    return { data: [], total: 0 };
+  }
+  async recommendRecipes() {
     return { data: [], total: 0 };
   }
   async createWater(userId: string, input: WaterBody) {
@@ -1555,42 +1567,48 @@ export class PrismaBusinessApiService implements BusinessApiService {
     page: number;
     pageSize: number;
   }) {
-    const { cuisine, page, pageSize } = input;
-    void input.tags;
+    const { cuisine, tags, page, pageSize } = input;
     const where: Prisma.RecipeWhereInput = {
       status: "PUBLISHED",
       ...(cuisine
         ? {
             OR: [
+              { cuisine: { equals: cuisine, mode: "insensitive" } },
               { nameVi: { contains: cuisine, mode: "insensitive" } },
               { nameEn: { contains: cuisine, mode: "insensitive" } },
             ],
           }
         : {}),
+      ...(tags?.length ? { dietTags: { hasEvery: tags } } : {}),
     };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.recipe.findMany({
         where,
-        orderBy: { nameVi: "asc" },
+        orderBy: [{ nameVi: "asc" }, { id: "asc" }],
         skip: (page - 1) * pageSize,
         take: pageSize,
-        include: { nutrition: true, ingredients: true },
+        include: recipeDetails,
       }),
       this.prisma.recipe.count({ where }),
     ]);
     return {
-      data: rows.map((recipe) => ({
-        id: recipe.id,
-        name: { vi: recipe.nameVi, en: recipe.nameEn },
-        description: recipe.description,
-        servings: recipe.servings,
-        prepTime: recipe.prepTime,
-        cookTime: recipe.cookTime,
-        difficulty: recipe.difficulty,
-        nutrition: recipe.nutrition,
-      })),
+      data: rows.map(recipeDto),
       total,
     };
+  }
+  async recommendRecipes(
+    userId: string,
+    { page, pageSize }: { page: number; pageSize: number },
+  ) {
+    const [rows, { preferences }] = await Promise.all([
+      this.prisma.recipe.findMany({
+        where: { status: "PUBLISHED", cuisine: "Vietnamese" },
+        include: recipeDetails,
+      }),
+      this.nutritionSettings(userId),
+    ]);
+    const ranked = rankVietnameseRecipes(rows.map(recipeDto), preferences);
+    return { data: pageOf(ranked, page, pageSize), total: ranked.length };
   }
   async createWater(userId: string, input: WaterBody) {
     const data = { userId, ...input };
