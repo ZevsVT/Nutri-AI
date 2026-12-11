@@ -4,6 +4,39 @@ import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+test("nutrition settings save through the session API and select report dates", async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+  const originalFetch = globalThis.fetch;
+  try {
+    const { updateNutritionSettings } = await vite.ssrLoadModule("/src/services/nutritionSettingsService.ts");
+    const { localDay, getDailyNutrition } = await vite.ssrLoadModule("/src/services/nutritionService.ts");
+    const { listMeals } = await vite.ssrLoadModule("/src/services/mealService.ts");
+    const timeZone = "Asia/Ho_Chi_Minh";
+    const date = localDay(new Date("2026-08-24T17:00:00Z"), timeZone);
+    assert.equal(date, "2026-08-25");
+    const preferences = { timeZone, dietaryPreference: "Vegetarian", foodPreferences: ["Tofu"], foodExclusions: [] };
+    const { signal } = new AbortController();
+    globalThis.fetch = async (url, options) => {
+      assert.equal(options.credentials, "include");
+      if (url.endsWith("/profile/nutrition")) {
+        assert.equal(options.method, "PATCH");
+        assert.deepEqual(JSON.parse(options.body), { preferences });
+        return Response.json({ success: true, data: { preferences } });
+      }
+      const query = new URLSearchParams(url.split("?")[1]);
+      assert.equal(query.get("date"), date);
+      assert.equal(query.get("timeZone"), timeZone);
+      return Response.json({ success: true, data: [] });
+    };
+    assert.deepEqual((await updateNutritionSettings({ preferences }, signal)).preferences, preferences);
+    await getDailyNutrition(date, signal, timeZone);
+    await listMeals({ page: 1, day: date, timeZone, status: "CONFIRMED", mealType: "" }, signal);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await vite.close();
+  }
+});
+
 test("weekly breakdown distinguishes an unlogged day from unknown nutrition", async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
   try {

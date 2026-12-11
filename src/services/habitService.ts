@@ -5,8 +5,7 @@ export interface DailyHabits {
   plants: string[];
 }
 
-export async function getDailyHabits(date: string, signal?: AbortSignal) {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+export async function getDailyHabits(date: string, timeZone: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ date, timeZone });
   return (await apiRequest<DailyHabits>(`/habits/daily?${query}`, { signal })).data;
 }

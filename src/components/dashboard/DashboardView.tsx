@@ -11,6 +11,7 @@ import { useDailyHabits } from "./useDailyHabits";
 
 interface DashboardViewProps {
   goals: UserGoals;
+  timeZone: string;
   revision: number;
   onSelectMeal: (id: string) => void;
   onNavigate: (view: View) => void;
@@ -24,39 +25,33 @@ type DailyResult = { key: string } & (
 
 export function DashboardView({
   goals,
+  timeZone,
   revision,
   onSelectMeal,
   onNavigate,
   onExpired,
 }: DashboardViewProps) {
-  const [day, setDay] = useState(localDay);
-  const habits = useDailyHabits(day, onExpired);
+  const [day, setDay] = useState(() => localDay(new Date(), timeZone));
+  const habits = useDailyHabits(day, timeZone, onExpired);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<DailyResult | null>(null);
   const key = `${day}:${revision}:${retry}`;
   const current = result?.key === key ? result : null;
 
   useEffect(() => {
-    let timeout: number;
-    function updateDay() {
-      window.clearTimeout(timeout);
-      const now = new Date();
-      setDay(localDay(now));
-      const next = new Date(now);
-      next.setHours(24, 0, 0, 0);
-      timeout = window.setTimeout(updateDay, next.getTime() - now.getTime());
-    }
+    const updateDay = () => setDay(localDay(new Date(), timeZone));
     updateDay();
+    const interval = window.setInterval(updateDay, 30_000);
     window.addEventListener("focus", updateDay);
     return () => {
       window.removeEventListener("focus", updateDay);
-      window.clearTimeout(timeout);
+      window.clearInterval(interval);
     };
-  }, []);
+  }, [timeZone]);
 
   useEffect(() => {
     const request = new AbortController();
-    getDailyNutrition(day, request.signal).then((data) => {
+    getDailyNutrition(day, request.signal, timeZone).then((data) => {
       if (!request.signal.aborted) setResult({ key, data });
     }).catch((error: unknown) => {
       if (request.signal.aborted) return;
@@ -64,7 +59,7 @@ export function DashboardView({
       else setResult({ key, error: "Could not load today’s nutrition." });
     });
     return () => request.abort();
-  }, [day, key, onExpired]);
+  }, [day, key, onExpired, timeZone]);
 
   return (
     <div className="view-container">
@@ -93,7 +88,7 @@ export function DashboardView({
       )}
       <div className="dashboard-content-split">
         {current && "data" in current && (
-          <TodayMeals meals={current.data.meals} onSelectMeal={onSelectMeal}
+          <TodayMeals meals={current.data.meals} timeZone={timeZone} onSelectMeal={onSelectMeal}
             onAddMeal={() => onNavigate("analyze")} onViewDiary={() => onNavigate("diary")} />
         )}
         <section className="habit-tracker-card">

@@ -3,102 +3,54 @@ import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import type { UserGoals } from "../../types";
 
-interface EditGoalModalProps {
-  isOpen: boolean;
+export const goalFields = [
+  { key: "calories", label: "Energy", unit: "kcal", max: 20_000 },
+  { key: "protein", label: "Protein", unit: "g", max: 2_000 },
+  { key: "carbs", label: "Carbohydrates", unit: "g", max: 2_000 },
+  { key: "fat", label: "Fat", unit: "g", max: 2_000 },
+  { key: "fiber", label: "Fiber", unit: "g", max: 2_000 },
+  { key: "waterMl", label: "Water", unit: "ml", max: 20_000 },
+  { key: "plantDiversityTarget", label: "Plant variety", unit: "foods", max: 100 },
+] as const satisfies ReadonlyArray<{ key: keyof UserGoals; label: string; unit: string; max: number }>;
+
+export function EditGoalModal({ onClose, goals, onSaveGoals }: {
   onClose: () => void;
   goals: UserGoals;
-  onSaveGoals: (goals: UserGoals) => void;
-}
+  onSaveGoals: (goals: UserGoals) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(goals);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-export function EditGoalModal({
-  isOpen,
-  onClose,
-  goals,
-  onSaveGoals,
-}: EditGoalModalProps) {
-  const [calories, setCalories] = useState(goals.calories);
-  const [protein, setProtein] = useState(goals.protein);
-  const [fiber, setFiber] = useState(goals.fiber);
-  const [waterMl, setWaterMl] = useState(goals.waterMl);
-
-  const handleSave = () => {
-    onSaveGoals({
-      ...goals,
-      calories,
-      protein,
-      fiber,
-      waterMl,
-    });
-    onClose();
-  };
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      await onSaveGoals(draft);
+      onClose();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not save your goals.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Edit Daily Nutrition Targets"
-      subtitle="Customize targets according to your wellness goals."
-    >
-      <div className="form-group">
-        <label htmlFor="goal-calories" className="form-label">
-          Daily Calories (kcal)
-        </label>
-        <input
-          id="goal-calories"
-          type="number"
-          className="form-input"
-          value={calories}
-          onChange={(e) => setCalories(Number(e.target.value))}
-        />
-      </div>
-
-      <div className="form-group">
-        <label htmlFor="goal-protein" className="form-label">
-          Daily Protein Target (g)
-        </label>
-        <input
-          id="goal-protein"
-          type="number"
-          className="form-input"
-          value={protein}
-          onChange={(e) => setProtein(Number(e.target.value))}
-        />
-      </div>
-
-      <div className="form-group">
-        <label htmlFor="goal-fiber" className="form-label">
-          Daily Dietary Fiber (g)
-        </label>
-        <input
-          id="goal-fiber"
-          type="number"
-          className="form-input"
-          value={fiber}
-          onChange={(e) => setFiber(Number(e.target.value))}
-        />
-      </div>
-
-      <div className="form-group">
-        <label htmlFor="goal-water" className="form-label">
-          Daily Hydration (ml)
-        </label>
-        <input
-          id="goal-water"
-          type="number"
-          className="form-input"
-          value={waterMl}
-          onChange={(e) => setWaterMl(Number(e.target.value))}
-        />
-      </div>
-
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: "var(--space-3)", marginTop: "var(--space-5)" }}>
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="primary" onClick={handleSave}>
-          Save Targets
-        </Button>
-      </div>
+    <Modal isOpen onClose={() => { if (!busy) onClose(); }} title="Edit daily nutrition goals">
+      <form onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
+        <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
+          {goalFields.map(({ key, label, unit, max }) => (
+            <label key={key} className="form-label">{label} ({unit})
+              <input className="form-input" type="number" min={1} max={max} step={1} required
+                value={draft[key] || ""} onChange={(event) =>
+                  setDraft({ ...draft, [key]: Number(event.target.value) })} />
+            </label>
+          ))}
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button variant="primary" type="submit" loading={busy}>Save goals</Button>
+      </form>
     </Modal>
   );
 }

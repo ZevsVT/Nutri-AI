@@ -5,12 +5,13 @@ import { Button } from "../common/Button";
 import { NutritionSummary } from "../common/NutritionSummary";
 import { NutrientRhythmChart } from "./NutrientRhythmChart";
 
-export function InsightsView({ revision, onOpenDiary, onExpired }: {
+export function InsightsView({ revision, timeZone, onOpenDiary, onExpired }: {
   revision: number;
+  timeZone: string;
   onOpenDiary: () => void;
   onExpired: () => void;
 }) {
-  const [ending, setEnding] = useState(localDay);
+  const [ending, setEnding] = useState(() => localDay(new Date(), timeZone));
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{ key: string; week: WeeklyNutrition | null }>();
   const key = `${ending}:${revision}:${retry}`;
@@ -19,7 +20,7 @@ export function InsightsView({ revision, onOpenDiary, onExpired }: {
   useEffect(() => {
     if (!ending) return;
     const request = new AbortController();
-    getWeeklyNutrition(ending, request.signal).then((week) => {
+    getWeeklyNutrition(ending, request.signal, timeZone).then((week) => {
       if (!request.signal.aborted) setResult({ key, week });
     }).catch((error: unknown) => {
       if (request.signal.aborted) return;
@@ -27,7 +28,7 @@ export function InsightsView({ revision, onOpenDiary, onExpired }: {
       else setResult({ key, week: null });
     });
     return () => request.abort();
-  }, [ending, key, onExpired]);
+  }, [ending, key, onExpired, timeZone]);
 
   return (
     <div className="view-container">
@@ -37,7 +38,7 @@ export function InsightsView({ revision, onOpenDiary, onExpired }: {
           <p className="view-header-subtitle">Seven days of confirmed meals.</p>
         </div>
         <label className="form-label">Week ending
-          <input className="form-input" type="date" value={ending} max={localDay()}
+          <input className="form-input" type="date" value={ending} max={localDay(new Date(), timeZone)}
             onChange={(event) => setEnding(event.target.value)} />
         </label>
       </div>

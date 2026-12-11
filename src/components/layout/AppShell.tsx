@@ -17,8 +17,10 @@ import { InsightsView } from "../insights/InsightsView";
 import { AssistantView } from "../assistant/AssistantView";
 import { RecipesView } from "../recipes/RecipesView";
 import { ProfileView } from "../profile/ProfileView";
-import { initialMeals, initialUserProfile } from "../../data";
-import type { ChatMessage, UserGoals, UserProfile, View } from "../../types";
+import { useNutritionSettings } from "../profile/useNutritionSettings";
+import { initialMeals } from "../../data";
+import { DEFAULT_GOALS } from "../../services/nutritionEngine";
+import type { ChatMessage, UserProfile, View } from "../../types";
 import type { SavedMeal } from "../../services/mealService";
 import { getDailyHabits } from "../../services/habitService";
 import { localDay } from "../../services/nutritionService";
@@ -48,7 +50,6 @@ export function AppShell() {
   const [activeView, setActiveView] = useState<View>("dashboard");
   const [mealRevision, setMealRevision] = useState(0);
   const [selectedMealId, setSelectedMealId] = useState<string | null>(null);
-  const [userProfile, setUserProfile] = useState<UserProfile>(initialUserProfile);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
@@ -77,6 +78,21 @@ export function AppShell() {
     handleSession(null);
     setIsAccountOpen(true);
   }, [handleSession]);
+  const settings = useNutritionSettings(authUser?.id, handleExpired);
+  const activeSettings = settings.current?.data;
+  const timeZone = activeSettings?.preferences.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const userProfile: UserProfile = {
+    name: authUser?.name ?? authUser?.email ?? "Guest",
+    email: authUser?.email ?? "",
+    avatarText: (authUser?.name ?? authUser?.email ?? "G").slice(0, 1).toUpperCase(),
+    accountType: authUser ? "Account" : "Guest",
+    memberSince: "",
+    dietaryPreference: activeSettings?.preferences.dietaryPreference ?? "None set",
+    allergies: activeSettings?.preferences.foodExclusions ?? [],
+    nutritionInterests: activeSettings?.preferences.foodPreferences ?? [],
+    goals: activeSettings?.goals ?? DEFAULT_GOALS,
+  };
+  const needsSettings = ["dashboard", "diary", "insights", "profile"].includes(activeView);
   const refreshMeals = () => setMealRevision((value) => value + 1);
   const handleSavedMeal = (meal: SavedMeal) => {
     refreshMeals();
@@ -90,14 +106,6 @@ export function AppShell() {
   const openBarcode = () => {
     if (authUser) setIsBarcodeOpen(true);
     else setIsAccountOpen(true);
-  };
-
-  const handleUpdateGoals = (newGoals: UserGoals) => {
-    setUserProfile((prev) => ({
-      ...prev,
-      goals: newGoals,
-    }));
-    setToastMessage("Daily nutrition targets updated");
   };
 
   const handleSendMessage = (content: string) => {
@@ -127,24 +135,23 @@ export function AppShell() {
   };
 
   const handleExportData = async () => {
-    const habits = authUser ? await getDailyHabits(localDay()).catch(() => null) : null;
-    if (authUser && !habits) {
+    if (!authUser || !activeSettings) return;
+    const date = localDay(new Date(), timeZone);
+    const habits = await getDailyHabits(date, timeZone).catch(() => null);
+    if (!habits) {
       setToastMessage("Could not load today’s habits for export. Try again.");
       return;
     }
     const dataObj = {
-      userProfile,
-      waterMl: habits?.waterMl ?? 0,
-      plantCount: habits?.plants.length ?? 0,
-      ...(habits ? { plants: habits.plants } : {}),
-      ...(authUser ? {} : { meals: initialMeals }),
-      chatMessages,
+      user: { name: authUser.name, email: authUser.email },
+      ...activeSettings,
+      habits: { date, ...habits },
       exportedAt: new Date().toISOString(),
     };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataObj, null, 2));
     const downloadAnchor = document.createElement("a");
     downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `nutriai-data-${new Date().toISOString().slice(0, 10)}.json`);
+    downloadAnchor.setAttribute("download", `nutriai-settings-${date}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
@@ -177,10 +184,18 @@ export function AppShell() {
             </Button>
           )}
           {activeView === "food-reviews" && <ReviewWorkspace onSession={handleSession} />}
-          {activeView === "dashboard" && authUser && (
+          {authUser && needsSettings && !settings.current && <p role="status">Loading nutrition settings…</p>}
+          {authUser && needsSettings && settings.current?.data === null && (
+            <section className="card">
+              <p role="alert">Could not load your nutrition settings.</p>
+              <Button onClick={settings.reload}>Try again</Button>
+            </section>
+          )}
+          {activeView === "dashboard" && authUser && activeSettings && (
             <DashboardView
-              key={authUser.id}
-              goals={userProfile.goals}
+              key={`${authUser.id}:${timeZone}`}
+              goals={activeSettings.goals}
+              timeZone={timeZone}
               revision={mealRevision}
               onSelectMeal={(id) => {
                 setSelectedMealId(id);
@@ -204,8 +219,8 @@ export function AppShell() {
             <AnalyzeView onOpenManual={openQuickLog} onMealSaved={handleSavedMeal} />
           )}
 
-          {activeView === "diary" && authUser &&
-            <AccountDiary key={authUser.id} revision={mealRevision} selectedId={selectedMealId}
+          {activeView === "diary" && authUser && activeSettings &&
+            <AccountDiary key={authUser.id} timeZone={timeZone} revision={mealRevision} selectedId={selectedMealId}
               onSelect={setSelectedMealId} onWrite={refreshMeals} onNew={openQuickLog}
               onOpenBarcode={openBarcode} onExpired={handleExpired} />}
 
@@ -221,8 +236,8 @@ export function AppShell() {
             </section>
           )}
 
-          {activeView === "insights" && authUser && (
-            <InsightsView key={authUser.id} revision={mealRevision}
+          {activeView === "insights" && authUser && activeSettings && (
+            <InsightsView key={`${authUser.id}:${timeZone}`} timeZone={timeZone} revision={mealRevision}
               onOpenDiary={() => handleNavigate("diary")} onExpired={handleExpired} />
           )}
           {activeView === "insights" && !authUser && (
@@ -248,12 +263,22 @@ export function AppShell() {
             <RecipesView onLogMealFromRecipe={openQuickLog} />
           )}
 
-          {activeView === "profile" && (
+          {activeView === "profile" && authUser && activeSettings && (
             <ProfileView
-              userProfile={userProfile}
-              onUpdateGoals={handleUpdateGoals}
+              key={authUser.id}
+              user={authUser}
+              settings={activeSettings}
+              onSave={settings.save}
               onExportData={handleExportData}
             />
+          )}
+          {activeView === "profile" && !authUser && (
+            <section className="card">
+              <h2>Profile & settings</h2>
+              {checkingSession ? <p role="status">Checking your session…</p> : (
+                <p>Sign in to manage your nutrition goals and preferences.</p>
+              )}
+            </section>
           )}
         </main>
       </div>
