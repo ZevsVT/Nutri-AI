@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Button } from "../common/Button";
 import { EditGoalModal, goalFields } from "./EditGoalModal";
-import type { AuthUser } from "../../services/authService";
 import type { NutritionSettings } from "../../services/nutritionSettingsService";
 
 function parseFoodNames(input: string) {
@@ -12,11 +11,9 @@ function parseFoodNames(input: string) {
   return names;
 }
 
-export function ProfileView({ user, settings, onSave, onExportData }: {
-  user: AuthUser;
+export function ProfileView({ settings, onSave }: {
   settings: NutritionSettings;
   onSave: (update: Partial<NutritionSettings>) => Promise<void>;
-  onExportData: () => void;
 }) {
   const [editingGoals, setEditingGoals] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,13 +54,7 @@ export function ProfileView({ user, settings, onSave, onExportData }: {
   }
 
   return (
-    <div className="view-container">
-      <div className="view-header">
-        <div>
-          <h2>Profile & settings</h2>
-          <p>{user.name ? `${user.name} · ${user.email}` : user.email}</p>
-        </div>
-      </div>
+    <>
       <div className="profile-view-split">
         <section className="profile-settings-group">
           <div className="card-header">
@@ -106,11 +97,8 @@ export function ProfileView({ user, settings, onSave, onExportData }: {
           </form>
         </section>
       </div>
-      <div>
-        <Button icon="download" disabled={busy} onClick={onExportData}>Export nutrition settings and today’s habits</Button>
-      </div>
       {editingGoals && <EditGoalModal goals={settings.goals}
         onClose={() => setEditingGoals(false)} onSaveGoals={(goals) => onSave({ goals })} />}
-    </div>
+    </>
   );
 }

@@ -153,6 +153,9 @@ model User {
   storageObjects  StoredObject[]
   authoredReviews FoodReview[]         @relation("ReviewAuthor")
   reviewEvents    FoodReviewAudit[]
+  subscription    Subscription?
+  aiUsage         AiDailyUsage[]
+  productEvents   ProductEvent[]
 
   @@index([status])
 }
@@ -218,9 +221,47 @@ model UserConsent {
   createdAt   DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, consentType, createdAt])
+}
+
+model Subscription {
+  userId            String    @id @db.Uuid
+  customerId        String    @unique
+  checkoutSessionId String?
+  status            String    @default("none")
+  accessUntil       DateTime? @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AiDailyUsage {
+  userId String   @db.Uuid
+  day    DateTime @db.Date
+  count  Int
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+}
+
+model ProductEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  name      String   @db.VarChar(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt, name])
+  @@index([userId])
+}
+
+model DeletedAccountObject {
+  key        String   @id
+  ownerId    String   @db.Uuid
+  retryAfter DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([retryAfter])
 }
 
 model Food {
@@ -434,7 +475,7 @@ model FoodReview {
   id            String              @id @default(uuid()) @db.Uuid
   operation     FoodReviewOperation
   targetFoodId  String?             @db.Uuid
-  authorId      String              @db.Uuid
+  authorId      String?             @db.Uuid
   state         FoodReviewState     @default(DRAFT)
   revision      Int                 @default(1)
   predecessorId String?             @unique @db.Uuid
@@ -443,7 +484,7 @@ model FoodReview {
   submittedAt   DateTime?           @db.Timestamptz(3)
   decidedAt     DateTime?           @db.Timestamptz(3)
 
-  author       User                    @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  author       User?                   @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: SetNull)
   targetFood   Food?                   @relation(fields: [targetFoodId], references: [id], onDelete: Restrict)
   predecessor  FoodReview?             @relation("ReviewSuccessor", fields: [predecessorId], references: [id], onDelete: Restrict)
   successor    FoodReview?             @relation("ReviewSuccessor")
@@ -483,14 +524,14 @@ model FoodReviewAudit {
   id          String             @id @default(uuid()) @db.Uuid
   reviewId    String             @db.Uuid
   revision    Int
-  actorId     String             @db.Uuid
+  actorId     String?            @db.Uuid
   action      String             @db.VarChar(24)
   reason      String?            @db.VarChar(4000)
   publication Json?
   createdAt   DateTime           @default(now()) @db.Timestamptz(3)
   review      FoodReview         @relation(fields: [reviewId], references: [id], onDelete: Restrict)
   content     FoodReviewRevision @relation(fields: [reviewId, revision], references: [reviewId, revision], onDelete: Restrict)
-  actor       User               @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actor       User?              @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([reviewId, createdAt])
 }

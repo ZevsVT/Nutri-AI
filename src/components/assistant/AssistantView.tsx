@@ -4,7 +4,7 @@ import { askNutritionAssistant, type AssistantReply, type AssistantTurn } from "
 import { Button } from "../common/Button";
 import { NutritionSummary } from "../common/NutritionSummary";
 
-export function AssistantView({ onExpired }: { onExpired: () => void }) {
+export function AssistantView({ onExpired, onOpenPrivacy }: { onExpired: () => void; onOpenPrivacy: () => void }) {
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<AssistantTurn[]>([]);
   const [pending, setPending] = useState("");
@@ -88,7 +88,9 @@ export function AssistantView({ onExpired }: { onExpired: () => void }) {
               {reply.evidence.mealCount > 0 && <NutritionSummary totals={reply.evidence.totals} />}
             </>
           ) : <p>Confirmed meals used for your answer will be summarized here.</p>}
-          <p>When AI is available, your recent conversation, daily totals, and targets are sent to the AI provider.</p>
+          <p>AI chat uses your recent conversation, daily totals, and targets when you allow AI processing.</p>
+          <p>For medical or dietary treatment, speak with a healthcare professional.</p>
+          <Button size="sm" onClick={onOpenPrivacy}>Open privacy settings</Button>
         </aside>
       </div>
     </div>

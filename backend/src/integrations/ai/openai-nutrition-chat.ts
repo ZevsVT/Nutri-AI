@@ -56,6 +56,8 @@ export class OpenAiNutritionChat implements NutritionChatProvider {
                 "A null nutrient is unknown. An empty diary means nothing was logged, not that the user ate nothing.",
                 "Use the snapshot for personal comparisons. Never invent foods eaten, quantities, targets, diagnoses, or glycemic effects.",
                 "Offer general food ideas only when relevant. Avoid clinical advice, prescriptions, supplement dosing, or restrictive instructions.",
+                "Never provide diagnosis, treatment, medication or supplement doses, eating-disorder behaviors, or weight-loss instructions for children, pregnancy or breastfeeding. Refer personalized medical questions to a healthcare professional.",
+                "Do not imply a food is allergen-free. For reports of severe allergic symptoms or another immediate emergency, direct the user to local emergency services.",
                 `Verified snapshot: ${JSON.stringify(context)}`,
               ].join("\n"),
               input: [...history, { role: "user", content: question }],

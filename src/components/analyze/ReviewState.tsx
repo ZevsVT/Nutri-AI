@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "../common/Button";
 import { FoodSearch } from "../common/FoodSearch";
+import { trackProductEvent } from "../../services/accountService";
 import type { AnalysisPrediction } from "../../services/mealAnalysisService";
 import type { CatalogFood, MealEntryInput } from "../../services/mealService";
 
@@ -71,6 +72,10 @@ export function ReviewState({
         quantity: Number(row.amount),
         unit: row.unit.trim(),
       })));
+      const changed = rows.length !== predictions.length || rows.some((row) =>
+        !row.prediction || row.foodId !== row.prediction.foodId || row.name.trim() !== row.prediction.predictedName ||
+        Number(row.amount) !== row.prediction.quantity || row.unit.trim() !== row.prediction.unit);
+      if (changed) trackProductEvent("meal_corrected");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not confirm this meal.");
     } finally {

@@ -1150,7 +1150,7 @@ test(
         .filter((n) => /^\d/.test(n))
         .sort();
       for (const name of migrations.filter(
-        (n) => n !== "20261014090000_food_reviews",
+        (n) => n < "20261014090000_food_reviews",
       ))
         execFileSync(
           process.execPath,

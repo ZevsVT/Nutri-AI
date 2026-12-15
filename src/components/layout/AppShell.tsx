@@ -17,11 +17,11 @@ import { InsightsView } from "../insights/InsightsView";
 import { AssistantView } from "../assistant/AssistantView";
 import { RecipesView } from "../recipes/RecipesView";
 import { ProfileView } from "../profile/ProfileView";
+import { PrivacyCenter } from "../profile/PrivacyCenter";
 import { useNutritionSettings } from "../profile/useNutritionSettings";
 import type { View } from "../../types";
 import type { SavedMeal } from "../../services/mealService";
-import { getDailyHabits } from "../../services/habitService";
-import { localDay } from "../../services/nutritionService";
+import { trackProductEvent } from "../../services/accountService";
 
 export function AppShell() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
@@ -36,7 +36,7 @@ export function AppShell() {
     });
     return () => { mounted = false; };
   }, []);
-  const [activeView, setActiveView] = useState<View>("dashboard");
+  const [activeView, setActiveView] = useState<View>(() => window.location.hash === "#account" ? "profile" : "dashboard");
   const [mealRevision, setMealRevision] = useState(0);
   const [selectedMealId, setSelectedMealId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -53,6 +53,10 @@ export function AppShell() {
 
   const handleNavigate = (view: View) => {
     setActiveView(view);
+    if (authUser && view !== activeView) {
+      if (view === "diary") trackProductEvent("diary_opened");
+      if (view === "insights") trackProductEvent("insight_opened");
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -84,30 +88,6 @@ export function AppShell() {
   const openBarcode = () => {
     if (authUser) setIsBarcodeOpen(true);
     else setIsAccountOpen(true);
-  };
-
-  const handleExportData = async () => {
-    if (!authUser || !activeSettings) return;
-    const date = localDay(new Date(), timeZone);
-    const habits = await getDailyHabits(date, timeZone).catch(() => null);
-    if (!habits) {
-      setToastMessage("Could not load today’s habits for export. Try again.");
-      return;
-    }
-    const dataObj = {
-      user: { name: authUser.name, email: authUser.email },
-      ...activeSettings,
-      habits: { date, ...habits },
-      exportedAt: new Date().toISOString(),
-    };
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataObj, null, 2));
-    const downloadAnchor = document.createElement("a");
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `nutriai-settings-${date}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-    setToastMessage("Your nutrition data has been exported (JSON)");
   };
 
   return (
@@ -168,7 +148,7 @@ export function AppShell() {
           )}
 
           {activeView === "analyze" && authUser && (
-            <AnalyzeView onOpenManual={openQuickLog} onMealSaved={handleSavedMeal} onExpired={handleExpired} />
+            <AnalyzeView onOpenManual={openQuickLog} onMealSaved={handleSavedMeal} onExpired={handleExpired} onOpenPrivacy={() => handleNavigate("profile")} />
           )}
 
           {activeView === "diary" && authUser && activeSettings &&
@@ -202,7 +182,7 @@ export function AppShell() {
           )}
 
           {activeView === "assistant" && authUser && (
-            <AssistantView key={authUser.id} onExpired={handleExpired} />
+            <AssistantView key={authUser.id} onExpired={handleExpired} onOpenPrivacy={() => handleNavigate("profile")} />
           )}
           {activeView === "assistant" && !authUser && (
             <section className="card">
@@ -218,14 +198,22 @@ export function AppShell() {
               onEditPreferences={() => handleNavigate("profile")} onExpired={handleExpired} />
           )}
 
-          {activeView === "profile" && authUser && activeSettings && (
-            <ProfileView
-              key={authUser.id}
-              user={authUser}
-              settings={activeSettings}
-              onSave={settings.save}
-              onExportData={handleExportData}
-            />
+          {activeView === "profile" && authUser && (
+            <div className="view-container" key={authUser.id}>
+              <div className="view-header">
+                <div>
+                  <h2>Profile & settings</h2>
+                  <p>{authUser.name ? `${authUser.name} · ${authUser.email}` : authUser.email}</p>
+                </div>
+              </div>
+              {activeSettings && <ProfileView settings={activeSettings} onSave={settings.save} />}
+              <PrivacyCenter onDeleted={() => {
+                handleSession(null);
+                setIsAccountOpen(false);
+                handleNavigate("dashboard");
+                setToastMessage("Your account was deleted.");
+              }} />
+            </div>
           )}
           {activeView === "profile" && !authUser && (
             <section className="card">

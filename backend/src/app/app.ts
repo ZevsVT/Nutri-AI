@@ -66,6 +66,7 @@ export interface BuildAppOptions {
   storageService?: StorageService;
   reviewService?: ReviewService;
   photoAnalysisAvailable?: boolean;
+  registerAccountRoutes?: (app: FastifyInstance) => Promise<void>;
 }
 
 const requestIdPattern = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -507,6 +508,7 @@ export async function buildApp(
   );
   const storageController = new StorageController(storageService, config);
   storageService.startCleanup(app.log);
+  await options.registerAccountRoutes?.(app);
   await registerRoutes(
     app,
     new SystemController(systemService),
