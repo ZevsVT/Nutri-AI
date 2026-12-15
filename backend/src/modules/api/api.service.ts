@@ -28,6 +28,8 @@ import type {
   NutritionChatTurn,
 } from "../../integrations/ai/openai-nutrition-chat.js";
 import { answerNutritionQuestion } from "../nutrition/nutrition-chat.js";
+import { reserveAiRequest } from "../account/entitlements.js";
+import type { AppConfig } from "../../config/env.js";
 import { explainConfirmedMeal } from "../nutrition/meal-explanation.js";
 import {
   nutritionTargets,
@@ -958,6 +960,10 @@ export class PrismaBusinessApiService implements BusinessApiService {
     private readonly storageService?: StorageService,
     private readonly vision?: Pick<MealVisionProvider, "provider" | "model">,
     private readonly chatProvider?: NutritionChatProvider,
+    private readonly aiQuotas?: Pick<
+      AppConfig,
+      "freeAiDailyLimit" | "premiumAiDailyLimit"
+    >,
   ) {}
 
   async searchFoods({
@@ -1334,6 +1340,7 @@ export class PrismaBusinessApiService implements BusinessApiService {
       );
 
     const analysis = await this.prisma.$transaction(async (tx) => {
+      if (this.aiQuotas) await reserveAiRequest(tx, userId, this.aiQuotas);
       const attached = await tx.storedObject.updateMany({
         where: {
           id: object.id,
@@ -1572,12 +1579,20 @@ export class PrismaBusinessApiService implements BusinessApiService {
     );
   }
   chat(userId: string, message: string, history: NutritionChatTurn[] = []) {
+    const quotas = this.aiQuotas;
     return answerNutritionQuestion(
       this,
       this.chatProvider,
       userId,
       message,
       history,
+      new Date(),
+      quotas
+        ? () =>
+            this.prisma.$transaction((tx) =>
+              reserveAiRequest(tx, userId, quotas),
+            )
+        : undefined,
     );
   }
   async listRecipes(input: {

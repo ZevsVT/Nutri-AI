@@ -86,6 +86,15 @@ const rawEnvironmentSchema = z.object({
   AI_API_KEY: emptyStringAsUndefined,
   AI_VISION_MODEL: z.string().trim().min(1).max(80).default("gpt-4.1-mini"),
   AI_CHAT_MODEL: z.string().trim().min(1).max(80).default("gpt-4.1-mini"),
+  FREE_AI_DAILY_LIMIT: optionalNumber(5, 0, 10_000),
+  PREMIUM_AI_DAILY_LIMIT: optionalNumber(50, 1, 10_000),
+  STRIPE_SECRET_KEY: emptyStringAsUndefined,
+  STRIPE_WEBHOOK_SECRET: emptyStringAsUndefined,
+  STRIPE_PRICE_ID: emptyStringAsUndefined,
+  BILLING_RETURN_URL: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    httpUrl.optional(),
+  ),
   NUTRITION_PROVIDER: z.string().min(1).default("none"),
   NUTRITION_API_KEY: emptyStringAsUndefined,
   LOG_LEVEL: z
@@ -134,6 +143,14 @@ export interface AppConfig {
   aiApiKey?: string;
   aiVisionModel: string;
   aiChatModel: string;
+  freeAiDailyLimit: number;
+  premiumAiDailyLimit: number;
+  billing?: {
+    secretKey: string;
+    webhookSecret: string;
+    priceId: string;
+    returnUrl: string;
+  };
   nutritionProvider: string;
   nutritionApiKey?: string;
   logLevel: LogLevel;
@@ -178,6 +195,34 @@ export function loadConfig(
   const secureEnvironment =
     parsed.NODE_ENV === "staging" || parsed.NODE_ENV === "production";
   const configurationIssues: string[] = [];
+  const billingValues = [
+    parsed.STRIPE_SECRET_KEY,
+    parsed.STRIPE_WEBHOOK_SECRET,
+    parsed.STRIPE_PRICE_ID,
+    parsed.BILLING_RETURN_URL,
+  ];
+  if (
+    billingValues.some(Boolean) &&
+    (!billingValues.every(Boolean) || !parsed.DATABASE_URL)
+  ) {
+    configurationIssues.push(
+      "Billing requires all Stripe settings, BILLING_RETURN_URL, and DATABASE_URL",
+    );
+  }
+  if (
+    parsed.BILLING_RETURN_URL &&
+    (!corsOrigins.includes(new URL(parsed.BILLING_RETURN_URL).origin) ||
+      (secureEnvironment && !parsed.BILLING_RETURN_URL.startsWith("https://")))
+  ) {
+    configurationIssues.push(
+      "BILLING_RETURN_URL must use an allowed frontend origin",
+    );
+  }
+  if (parsed.PREMIUM_AI_DAILY_LIMIT <= parsed.FREE_AI_DAILY_LIMIT) {
+    configurationIssues.push(
+      "PREMIUM_AI_DAILY_LIMIT must exceed FREE_AI_DAILY_LIMIT",
+    );
+  }
 
   if (
     secureEnvironment &&
@@ -291,6 +336,20 @@ export function loadConfig(
     aiApiKey: parsed.AI_API_KEY,
     aiVisionModel: parsed.AI_VISION_MODEL,
     aiChatModel: parsed.AI_CHAT_MODEL,
+    freeAiDailyLimit: parsed.FREE_AI_DAILY_LIMIT,
+    premiumAiDailyLimit: parsed.PREMIUM_AI_DAILY_LIMIT,
+    billing:
+      parsed.STRIPE_SECRET_KEY &&
+      parsed.STRIPE_WEBHOOK_SECRET &&
+      parsed.STRIPE_PRICE_ID &&
+      parsed.BILLING_RETURN_URL
+        ? {
+            secretKey: parsed.STRIPE_SECRET_KEY,
+            webhookSecret: parsed.STRIPE_WEBHOOK_SECRET,
+            priceId: parsed.STRIPE_PRICE_ID,
+            returnUrl: parsed.BILLING_RETURN_URL,
+          }
+        : undefined,
     nutritionProvider: parsed.NUTRITION_PROVIDER,
     nutritionApiKey: parsed.NUTRITION_API_KEY,
     logLevel: parsed.LOG_LEVEL,

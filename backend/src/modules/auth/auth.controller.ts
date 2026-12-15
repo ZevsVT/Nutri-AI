@@ -109,11 +109,14 @@ function setSession(
   );
 }
 
-function isSecureCookie(config: AppConfig): boolean {
+export function isSecureCookie(config: AppConfig): boolean {
   return config.nodeEnv !== "development";
 }
 
-function assertSafeOrigin(request: FastifyRequest, config: AppConfig): void {
+export function assertSafeOrigin(
+  request: FastifyRequest,
+  config: AppConfig,
+): void {
   const origin = request.headers.origin;
   if (origin && !config.corsOrigins.includes(origin)) {
     throw new AppError("AUTHORIZATION_ERROR", "Origin is not allowed");

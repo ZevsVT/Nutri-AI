@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { searchCatalog, type CatalogFood } from "../../services/mealService";
 import { Button } from "./Button";
+import { trackProductEvent } from "../../services/accountService";
 
 export function FoodSearch({ onSelect }: { onSelect: (food: CatalogFood) => void }) {
   const [query, setQuery] = useState("");
@@ -10,6 +11,7 @@ export function FoodSearch({ onSelect }: { onSelect: (food: CatalogFood) => void
   useEffect(() => () => active.current?.abort(), []);
 
   async function search() {
+    trackProductEvent("food_search_started");
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
@@ -46,7 +48,7 @@ export function FoodSearch({ onSelect }: { onSelect: (food: CatalogFood) => void
         <ul>
           {foods.map((food) => (
             <li key={food.id}>
-              <Button onClick={() => onSelect(food)}>{food.name.vi}{food.name.en && ` · ${food.name.en}`}</Button>
+              <Button onClick={() => { trackProductEvent("food_selected"); onSelect(food); }}>{food.name.vi}{food.name.en && ` · ${food.name.en}`}</Button>
             </li>
           ))}
         </ul>

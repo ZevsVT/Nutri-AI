@@ -5,6 +5,7 @@ import type {
 import type { BusinessApiService } from "../api/api.service.js";
 import { nutritionTargets } from "./goal-comparisons.js";
 import { calendarDate } from "./calendar-day.js";
+import { nutritionSafetyReply } from "./nutrition-safety.js";
 
 const nutrients = [
   ["calories", "Energy", "kcal"],
@@ -21,6 +22,7 @@ export async function answerNutritionQuestion(
   question: string,
   history: NutritionChatTurn[],
   now = new Date(),
+  beforeProvider?: () => Promise<void>,
 ) {
   const { goals, preferences } = await service.nutritionSettings(userId);
   const timeZone = preferences.timeZone;
@@ -33,11 +35,27 @@ export async function answerNutritionQuestion(
   const targets = nutritionTargets(goals);
   const evidence = { date, timeZone, mealCount, totals, targets };
   const context = ["confirmed_meals", "daily_nutrition", "nutrition_goals"];
+  const safetyReply = nutritionSafetyReply(question);
+  if (safetyReply)
+    return {
+      message: safetyReply,
+      mode: "summary" as const,
+      context: [],
+      evidence,
+    };
+  if (provider) await beforeProvider?.();
   const answer = await provider
     ?.answer(evidence, question, history)
     .catch(() => undefined);
-  if (answer)
-    return { message: answer, mode: "ai" as const, context, evidence };
+  if (answer) {
+    const blockedAnswer = nutritionSafetyReply(question, answer);
+    return {
+      message: blockedAnswer ?? answer,
+      mode: blockedAnswer ? ("summary" as const) : ("ai" as const),
+      context,
+      evidence,
+    };
+  }
 
   const summary = nutrients.map(([key, label, unit]) => {
     const value = totals[key];

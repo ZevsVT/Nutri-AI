@@ -46,7 +46,7 @@ export interface Evidence {
 }
 export interface ReviewSummary {
   id: string;
-  authorId: string;
+  authorId: string | null;
   operation: OperationType;
   targetFoodId: string | null;
   state: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "WITHDRAWN";
@@ -78,7 +78,7 @@ export interface ReviewDetail extends ReviewSummary {
 export interface ReviewEvent {
   id: string;
   action: string;
-  actorId: string;
+  actorId: string | null;
   revision: number;
   reason: string | null;
   createdAt: string;

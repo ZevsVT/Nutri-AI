@@ -31,7 +31,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     throw new ApiError(
       response.status,
       payload?.error?.code,
-      response.status === 401
+      response.status === 401 && payload?.error?.code !== "INVALID_CREDENTIALS"
         ? "Sign in to continue."
         : payload?.error?.message ?? "Could not complete the request. Try again.",
     );

@@ -9,6 +9,11 @@ import { normalizeFoodText } from "../foods/food-taxonomy.js";
 import { latestNutrition } from "../nutrition/nutrition-record.js";
 import type { StorageService } from "../storage/storage.service.js";
 import { estimatePortion } from "./portion-estimation.js";
+import { hasConsent } from "../account/consent.js";
+import {
+  recordProductEvents,
+  type ProductEventName,
+} from "../account/analytics.js";
 
 const unavailableMessage =
   "Could not analyze this photo. Try again or enter the meal manually.";
@@ -22,6 +27,7 @@ export class ImageAnalysisWorker {
     private readonly storage: StorageService,
     private readonly vision: MealVisionProvider,
     private readonly logger: FastifyBaseLogger,
+    private readonly enforcePrivacy = false,
   ) {}
 
   start() {
@@ -54,7 +60,9 @@ export class ImageAnalysisWorker {
         startedAt: { lt: new Date(Date.now() - 5 * 60_000) },
       },
     });
-    if (stale) await this.fail(stale.id, stale.mealId);
+    if (stale && (await this.fail(stale.id, stale.mealId))) {
+      await this.track(stale.userId, "meal_analysis_failed");
+    }
 
     const job = await this.prisma.aIAnalysis.findFirst({
       where: { ...scope, status: "PENDING" },
@@ -75,6 +83,21 @@ export class ImageAnalysisWorker {
     try {
       const objectId = this.storage.parseReference(job.inputReference ?? "");
       const image = await this.storage.readForUser(objectId, job.userId);
+      if (
+        this.enforcePrivacy &&
+        !(await hasConsent(this.prisma, job.userId, "AI_PROCESSING"))
+      ) {
+        if (
+          await this.fail(
+            job.id,
+            job.mealId,
+            "Enable AI processing in Profile & settings to analyze a new photo.",
+          )
+        ) {
+          await this.track(job.userId, "meal_analysis_failed");
+        }
+        return true;
+      }
       const result = visionResultSchema.parse(await this.vision.analyze(image));
       const predictions: Prisma.AIFoodPredictionCreateManyInput[] = [];
       for (const item of result.items) {
@@ -94,7 +117,7 @@ export class ImageAnalysisWorker {
           modelMetadata: portion ? { portion: portion.evidence } : undefined,
         });
       }
-      await this.prisma.$transaction(async (tx) => {
+      const saved = await this.prisma.$transaction(async (tx) => {
         const completed = await tx.aIAnalysis.updateMany({
           where: { id: job.id, status: "RUNNING", meal: scope.meal },
           data: {
@@ -110,10 +133,26 @@ export class ImageAnalysisWorker {
         });
         if (!meal.count) return;
         await tx.aIFoodPrediction.createMany({ data: predictions });
+        return true;
       });
+      if (saved) {
+        const events: ProductEventName[] = ["meal_analysis_completed"];
+        if (
+          result.items.some(
+            ({ confidence }) => confidence !== null && confidence < 0.5,
+          )
+        ) {
+          events.push("meal_analysis_low_confidence");
+        }
+        if (!predictions.length || predictions.some(({ foodId }) => !foodId)) {
+          events.push("meal_analysis_unmatched");
+        }
+        await this.track(job.userId, ...events);
+      }
     } catch {
       this.logger.warn({ event: "image_analysis_failed", analysisId: job.id });
-      await this.fail(job.id, job.mealId);
+      if (await this.fail(job.id, job.mealId))
+        await this.track(job.userId, "meal_analysis_failed");
     }
     return true;
   }
@@ -161,14 +200,25 @@ export class ImageAnalysisWorker {
     );
   }
 
-  private async fail(analysisId: string, mealId: string) {
-    await this.prisma.$transaction(async (tx) => {
+  private async track(userId: string, ...events: ProductEventName[]) {
+    if (!this.enforcePrivacy) return;
+    await recordProductEvents(this.prisma, userId, events).catch(() =>
+      this.logger.warn("product_event_write_failed"),
+    );
+  }
+
+  private async fail(
+    analysisId: string,
+    mealId: string,
+    message = unavailableMessage,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
       const failed = await tx.aIAnalysis.updateMany({
         where: { id: analysisId, status: "RUNNING" },
         data: {
           status: "FAILED",
           errorCode: "AI_ANALYSIS_ERROR",
-          errorMessage: unavailableMessage,
+          errorMessage: message,
           completedAt: new Date(),
         },
       });
@@ -177,6 +227,7 @@ export class ImageAnalysisWorker {
         where: { id: mealId, status: "ANALYZING", deletedAt: null },
         data: { status: "FAILED" },
       });
+      return true;
     });
   }
 }

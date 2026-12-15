@@ -4,6 +4,7 @@ import { CapturePanel } from "./CapturePanel";
 import { ProcessingState } from "./ProcessingState";
 import { ReviewState } from "./ReviewState";
 import { ResultState } from "./ResultState";
+import { getEntitlements, trackProductEvent } from "../../services/accountService";
 import {
   confirmMealAnalysis,
   discardMealAnalysis,
@@ -18,10 +19,12 @@ export function AnalyzeView({
   onOpenManual,
   onMealSaved,
   onExpired,
+  onOpenPrivacy,
 }: {
   onOpenManual: () => void;
   onMealSaved: (meal: SavedMeal) => void;
   onExpired: () => void;
+  onOpenPrivacy: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -30,13 +33,19 @@ export function AnalyzeView({
   const [saved, setSaved] = useState<SavedMeal | null>(null);
   const [error, setError] = useState("");
   const [photoAvailable, setPhotoAvailable] = useState(false);
+  const [needsConsent, setNeedsConsent] = useState(false);
   const active = useRef<AbortController | null>(null);
   const draftId = useRef<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    void isPhotoAnalysisAvailable(controller.signal).then((available) => {
-      if (!controller.signal.aborted) setPhotoAvailable(available);
+    void isPhotoAnalysisAvailable(controller.signal).then(async (available) => {
+      if (!available) return;
+      const { aiProcessingAllowed } = await getEntitlements(controller.signal);
+      if (!controller.signal.aborted) {
+        setPhotoAvailable(true);
+        setNeedsConsent(!aiProcessingAllowed);
+      }
     }).catch(() => {});
     return () => controller.abort();
   }, []);
@@ -83,6 +92,7 @@ export function AnalyzeView({
       if (result.status === "FAILED")
         throw new Error(result.error?.message ?? "Could not analyze this photo.");
       setAnalysis(result);
+      trackProductEvent("meal_review_opened");
     } catch (failure) {
       if (!controller.signal.aborted) {
         setError(signal.aborted
@@ -132,7 +142,15 @@ export function AnalyzeView({
         <ResultState meal={saved} onReset={reset} onExpired={onExpired} />
       ) : analysis ? (
         <ReviewState key={analysis.analysisId} predictions={analysis.predictions}
-          onConfirm={confirm} onCancel={reset} />
+          onConfirm={confirm} onCancel={() => { trackProductEvent("meal_review_discarded"); reset(); }} />
+      ) : photoAvailable && needsConsent ? (
+        <section className="card">
+          <p>Enable AI processing to analyze a meal photo.</p>
+          <div className="account-actions">
+            <Button variant="primary" onClick={onOpenPrivacy}>Open privacy settings</Button>
+            <Button onClick={onOpenManual}>Enter food manually</Button>
+          </div>
+        </section>
       ) : photoAvailable ? (
         <>
           {error && (
