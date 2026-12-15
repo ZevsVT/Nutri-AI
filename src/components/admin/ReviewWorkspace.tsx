@@ -473,7 +473,7 @@ export function ReviewWorkspace({
                           {r.state} · revision {r.revision}
                         </span>
                         <small>
-                          {r.id} · author {r.authorId}
+                          {r.id} · {r.authorId ? `author ${r.authorId}` : "Author account deleted"}
                         </small>
                       </button>
                     </li>
@@ -562,7 +562,7 @@ export function ReviewWorkspace({
                 {label(detail.operation)} · {detail.state}
               </h2>
               <p>
-                Author {detail.authorId} · revision {detail.revision} ·
+                {detail.authorId ? `Author ${detail.authorId}` : "Author account deleted"} · revision {detail.revision} ·
                 submitted{" "}
                 {detail.submittedAt
                   ? new Date(detail.submittedAt).toLocaleString()
@@ -746,7 +746,7 @@ export function ReviewWorkspace({
                 {history.data.map((h) => (
                   <li key={h.id}>
                     <strong>{h.action}</strong> · revision {h.revision} ·{" "}
-                    {new Date(h.createdAt).toLocaleString()} · actor {h.actorId}
+                    {new Date(h.createdAt).toLocaleString()} · {h.actorId ? `actor ${h.actorId}` : "Account deleted"}
                     {h.reason && <p>{h.reason}</p>}
                     {h.publication != null && <Data value={h.publication} />}
                     <details>

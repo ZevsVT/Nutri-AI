@@ -159,6 +159,30 @@ export class PrivacyService {
             "The current password is incorrect.",
           );
         }
+        await tx.deletedAccountObject.createMany({
+          data: account.storageObjects.map(({ objectKey }) => ({
+            key: objectKey,
+            ownerId: userId,
+          })),
+        });
+        const drafts = await tx.foodReview.updateManyAndReturn({
+          where: { authorId: userId, state: "DRAFT" },
+          data: { state: "WITHDRAWN", decidedAt: new Date() },
+          select: { id: true, revision: true },
+        });
+        if (drafts.length) {
+          await tx.foodReviewReservation.deleteMany({
+            where: { reviewId: { in: drafts.map(({ id }) => id) } },
+          });
+          await tx.foodReviewAudit.createMany({
+            data: drafts.map(({ id, revision }) => ({
+              reviewId: id,
+              revision,
+              action: "WITHDRAWN",
+              reason: "Author account deleted",
+            })),
+          });
+        }
         if (account.subscription) {
           if (!this.billing)
             throw new AppError(
@@ -167,12 +191,6 @@ export class PrivacyService {
             );
           await this.billing.removeCustomer(account.subscription.customerId);
         }
-        await tx.deletedAccountObject.createMany({
-          data: account.storageObjects.map(({ objectKey }) => ({
-            key: objectKey,
-            ownerId: userId,
-          })),
-        });
         await tx.user.delete({ where: { id: userId } });
       },
       { timeout: 30_000 },

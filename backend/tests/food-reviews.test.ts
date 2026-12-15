@@ -9,6 +9,8 @@ import type { FastifyInstance } from "fastify";
 import dotenv from "dotenv";
 import { buildApp } from "../src/app/app.js";
 import { loadConfig } from "../src/config/env.js";
+import { LocalStorageProvider } from "../src/integrations/storage/storage-provider.js";
+import { PrivacyService } from "../src/modules/account/privacy.js";
 import { PrismaAuthRepository } from "../src/modules/auth/auth.repository.js";
 import { PrismaBusinessApiService } from "../src/modules/api/api.service.js";
 import {
@@ -1115,6 +1117,51 @@ test(
             await prisma.foodReviewAudit.findUnique({
               where: { id: audit.id },
             }),
+          );
+        },
+      );
+      await context.test(
+        "account deletion erases staff attribution and releases unsubmitted catalog drafts",
+        async () => {
+          const author = actors.get("NUTRITION_EDITOR")!;
+          await prisma.user.update({
+            where: { id: author.id },
+            data: { status: "ACTIVE" },
+          });
+          const draft = await create({
+            type: "CREATE_FOOD",
+            canonicalName: "Deleted account catalog test",
+            fields: { nameVi: "Đề xuất chờ xóa" },
+          });
+          const originalEvent = await prisma.foodReviewAudit.findFirstOrThrow({
+            where: { reviewId: draft.id },
+          });
+          assert.equal(originalEvent.actorId, author.id);
+          await assert.rejects(
+            prisma.foodReviewAudit.update({
+              where: { id: originalEvent.id },
+              data: { actorId: null },
+            }),
+            /append-only/,
+          );
+          const privacy = new PrivacyService(
+            prisma,
+            new LocalStorageProvider(".data/storage"),
+          );
+          await privacy.deleteAccount(author.id, "correct horse battery");
+          const withdrawn = await prisma.foodReview.findUniqueOrThrow({
+            where: { id: draft.id },
+            include: { reservations: true, history: true },
+          });
+          assert.equal(withdrawn.authorId, null);
+          assert.equal(withdrawn.state, "WITHDRAWN");
+          assert.deepEqual(withdrawn.reservations, []);
+          assert.ok(
+            withdrawn.history.some((event) => event.action === "WITHDRAWN"),
+          );
+          assert.deepEqual(
+            withdrawn.history.find(({ id }) => id === originalEvent.id),
+            { ...originalEvent, actorId: null },
           );
         },
       );
